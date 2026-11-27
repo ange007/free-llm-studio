@@ -21,6 +21,13 @@ THE TICK (rig-projsync.timer, enabled by `sync apply` while any rclone unit has 
 manual, 15m, 1h, 6h, daily HH:MM in the owner's zone), two at a time; a unit that failed hard (needs a resync, aborted on max-delete) waits for
 the owner. It tells the owner (rig-notify) only what needs him: three failed runs in a row, a day without a good run, an abort, a resync due, new
 conflicts. A run that went well says nothing.
+
+A PAUSE (an internal seam, no door of its own): a holder that takes a unit by its exact registry key (the rclone guard) may hold it -
+`pause(key, holder)` / `resume(key, holder)`. While it holds, no job of the unit may start (an explicit one, the tick's, or a dry run), a
+conflict answer waits, and a run that was waking when the hold lands gives the slot back before it changes anything. The hold is the unit's
+own record, written before the stop: a start that already passed its look sees the hold at the run's own last look. A run that is active or
+stopping is stopped by its exact unit name, and the hold is confirmed only when the unit is a dead one - an issued stop alone is not it. The
+resume is by the same name, and it starts nothing at once: the unit's own schedule (or the owner's start) brings the next run.
 """
 import datetime
 import hashlib
@@ -45,6 +52,8 @@ BACKUP_DAYS = 14                                    # owner Q11: what bisync or 
 DISK_RESERVE_GB = 10                                # a copy into this host must leave this much free (preflight, 4.2)
 DEFAULT_TIMEOUT_MIN = 60
 STUCK = ("needs_resync", "blocked")                 # the tick does not start these: the owner looks first
+STOP_WAIT = 100                                     # how long a pause asks for a stopped unit to confirm itself dead (systemd's stop timeout is 90 s)
+STOP_POLL = 2                                       # ... every so often
 EVERY_STEP = {"15m": 900, "1h": 3600, "6h": 6 * 3600}
 CONFLICT = re.compile(r"\.conflict\d+(?=\.|$)")
 SKIP_DIRS = {".git", "node_modules", "vendor", ".debris", ".rig-sync-backup"}
@@ -223,6 +232,10 @@ def execute(key, op, runner=projlib.run, now=None, sleep=time.sleep):
         held = projectsource.lease_take(root, key, "rig-projsync", run, timeout + 5)
     if held:
         return save(key, {"state": "idle", "waited": held[:120], "waited_at": int(now)})
+    gate = record(key)                                                            # the last look before any change: the pause may land while the run wakes
+    if gate.get("paused"):
+        projectsource.lease_drop(root, key, run)
+        return save(key, {"state": "idle", "waited": ("paused (%s): no run started" % pause_holder(gate))[:120], "waited_at": int(now)})
     date = datetime.datetime.fromtimestamp(now).strftime("%Y-%m-%d")
     log = os.path.join(WORK, "runs", slug(key), "%d-%s.jsonl" % (int(now), op))
     os.makedirs(os.path.dirname(log), exist_ok=True)
@@ -290,6 +303,9 @@ def start(key, op, runner=projlib.run, reg=None):
         return {"ok": False, "problems": ["%s is not an rclone unit (or %s is not a run)" % (key, op)]}
     if op.startswith("resync") and unit.get("mode") != "bisync":
         return {"ok": False, "problems": ["a resync is a bisync unit's"]}
+    held = record(key)
+    if held.get("paused"):
+        return {"ok": False, "problems": ["%s is paused by %s: lift the pause before a run" % (key, pause_holder(held))]}
     if active(key, runner):
         return {"ok": False, "problems": ["%s runs already" % key]}
     root = rigconf.app_host_projects_root()
@@ -324,6 +340,91 @@ def stop(key, runner=projlib.run):
     return {"ok": rc == 0, "problems": [] if rc == 0 else [err[:200]]}
 
 
+def unit_state(key, runner=projlib.run):
+    """The transient unit's systemd state as the one word it answers (active, activating, deactivating, inactive, failed). The word, not the
+    exit code: `active` alone is what `is-active --quiet` says yes to, and a stop that is still running says no but is not a dead unit."""
+    _rc, out, _err = runner(["systemctl", "is-active", unit_name(key)])
+    words = (out or "").split()
+    return words[-1] if words else "inactive"
+
+
+def pause_holder(rec):
+    """The name in a record's `paused` ("?" when it names none): the one a refusal tells."""
+    return str((rec.get("paused") or {}).get("by") or "?")
+
+
+def pause(key, holder, runner=projlib.run, now=None, wait=STOP_WAIT, poll=STOP_POLL, sleep=time.sleep, clock=time.time, reg=None):
+    """A holder's hold on one unit (an internal seam, no door of its own): the caller takes the unit by its exact registry key and names
+    itself. The hold lands in the unit's own record, through the same state door start and due read, before the stop - so no start passes
+    while it is landing, and a run that was waking sees it at the run's own last look. A run that is active or stopping is stopped by its
+    exact unit name (nothing else is ever stopped), and the hold is confirmed only when the unit answers a dead state; `wait`/`poll` bound
+    the asking, and while it is unconfirmed the hold stays on and a retry confirms it. {ok, problems, paused, confirmed, stopped}."""
+    now = float(now if now is not None else time.time())
+    reg = reg or projectsource.registry()
+    unit = reg["units"].get(key) or {}
+    if unit.get("kind") != "rclone":
+        return {"ok": False, "problems": ["%s is not an rclone unit" % key], "paused": None, "confirmed": False, "stopped": False}
+    holder = str(holder or "").strip()
+    if not holder or len(holder) > 80:
+        return {"ok": False, "problems": ["a pause names its holder: the one name the resume is by (1-80 characters)"],
+                "paused": None, "confirmed": False, "stopped": False}
+    held = record(key)
+    paused = dict(held.get("paused") or {})
+    if paused.get("by") and paused["by"] != holder:
+        return {"ok": False, "problems": ["%s is paused by %s: only that holder lifts it" % (key, paused["by"])],
+                "paused": paused, "confirmed": bool(paused.get("confirmed_at")), "stopped": False}
+    if not paused.get("by"):
+        save(key, {"paused": {"by": holder, "at": int(now)}})                     # the hold before the stop: no start while it is landing
+    stopped = False
+    state = unit_state(key, runner)
+    if state in ("active", "activating", "deactivating"):
+        rc, _out, _err = runner(["systemctl", "stop", unit_name(key)])
+        stopped = rc == 0
+        if stopped and held.get("state") in ("queued", "running"):
+            save(key, {"state": "failed", "error": "stopped for pause (%s)" % holder[:80]})
+    confirmed = False
+    for _ in range(max(1, int(wait // max(poll, 1)))):
+        state = unit_state(key, runner)
+        if state in ("inactive", "failed"):
+            confirmed = True
+            break
+        sleep(poll)
+    if confirmed:
+        save(key, {"paused": {"by": holder, "at": paused.get("at") or int(now), "confirmed_at": int(clock())}})
+        if stopped:                                                               # the stopped run never drops its own lease (a signal skips the finally)
+            dead = record(key)                                                    # re-read after the stop: what the stopped run left is what its record says now
+            root = rigconf.app_host_projects_root()
+            for run_id in dict.fromkeys((held.get("run"), dead.get("run"))):         # both looks: the run may name itself after the first
+                if run_id:
+                    lease = projectsource.lease_read(root, key)
+                    if lease.get("holder") == "rig-projsync" and lease.get("run") == run_id:
+                        projectsource.lease_drop(root, key, run_id)
+    return {"ok": True, "problems": [] if confirmed else ["%s is still stopping: retry the pause once it is a dead unit" % key],
+            "paused": dict(record(key).get("paused") or {}), "confirmed": confirmed, "stopped": stopped}
+
+
+def resume(key, holder, runner=projlib.run, reg=None):
+    """The holder's lift: the hold comes off the record and that is all - no run starts at once, the unit's own schedule (or the owner's
+    start) brings the next one. The unit must be a dead one first: a stop that is still running keeps the hold. The lift is by the same
+    name, and only by it."""
+    reg = reg or projectsource.registry()
+    unit = reg["units"].get(key) or {}
+    if unit.get("kind") != "rclone":
+        return {"ok": False, "problems": ["%s is not an rclone unit" % key], "paused": None}
+    holder = str(holder or "").strip()
+    held = record(key)
+    paused = held.get("paused") or {}
+    if not paused.get("by"):
+        return {"ok": False, "problems": ["%s is not paused" % key], "paused": None}
+    if paused["by"] != holder:
+        return {"ok": False, "problems": ["%s is paused by %s: only that holder lifts it" % (key, paused["by"])], "paused": paused}
+    if unit_state(key, runner) not in ("inactive", "failed"):
+        return {"ok": False, "problems": ["%s is still stopping: resume once it is a dead unit" % key], "paused": paused}
+    held.pop("paused", None)
+    projlib.write_state(os.path.join(JOBS, slug(key) + ".json"), held)
+    return {"ok": True, "problems": [], "paused": None}
+
+
 def status(runner=projlib.run):
     """{unit: record + running} of every rclone unit (the Sync tab and the inbox's conflict cards)."""
     out = {}
@@ -345,6 +446,9 @@ def resolve(key, choice, runner=projlib.run, now=None):
     now = time.time() if now is None else now
     if choice not in ("keep-server", "keep-far", "keep-both"):
         return {"ok": False, "problems": ["keep-server, keep-far or keep-both"]}
+    rec = record(key)
+    if rec.get("paused"):                                                          # the answer moves the unit's files: it waits for the hold
+        return {"ok": False, "problems": ["%s is paused by %s: lift the pause first" % (key, pause_holder(rec))]}
     if active(key, runner):
         return {"ok": False, "problems": ["%s runs now: answer after the run" % key]}
     root = rigconf.app_host_projects_root()
@@ -378,7 +482,10 @@ def resolve(key, choice, runner=projlib.run, now=None):
 # ---------------------------------------------------------------------------------------------------- the schedule and the notices
 
 def due(unit, held, now, zone=""):
-    """True when the unit's schedule says a run is owed: `every` after the last start, or a daily HH:MM (the owner's zone) not run since."""
+    """True when the unit's schedule says a run is owed: `every` after the last start, or a daily HH:MM (the owner's zone) not run since. A
+    paused unit is owed nothing: its holder has it, and the resume is what brings the schedule back."""
+    if held.get("paused"):
+        return False
     every = str(unit.get("every") or "manual")
     last = float(held.get("started") or 0)
     if unit.get("mode", "none") == "none" or every == "manual" or held.get("state") in STUCK + ("queued", "running"):
@@ -434,6 +541,8 @@ def tick(runner=projlib.run, now=None):
     zone = str(projlib.read_json(projectsource.COPY).get("zone") or "")
     lines, held = [], status(runner)
     for key, rec in sorted(held.items()):
+        if rec.get("paused"):                                                     # the holder has the unit: no notices for it while it is held
+            continue
         what = incident(rec, now)
         if what and rec.get("told") != what and tell(key, rec, what, runner):
             save(key, {"told": what})

@@ -1,0 +1,246 @@
+"""The rclone unit's pause (2026-11-27, the internal seam the rclone guard takes by the unit's exact registry key): a holder holds one unit
+- no job of it may start while it holds (an explicit one, the tick's, or a dry run), a conflict answer waits, and a run that was waking
+gives the slot back before it changes anything. The hold is the unit's own record, through the same state door start and due read, written
+before the stop; a run that is active or stopping is stopped by its exact unit name, and the hold is confirmed only when the unit answers a
+dead state - an issued stop is not it, and a stop that is still running is not a dead unit. The resume is by the same name, it starts
+nothing at once, and the global timer is never touched.
+
+In process on a scratch tree with a fake command runner: nothing touches a host, nothing calls systemd, rclone or ssh.
+"""
+import json
+import os
+
+import pytest
+
+import rigcore.common.projectsource as ps
+from test_project_sync_v1_2026_10_25 import hostlib  # noqa: F401 - the fixture is shared with v1
+
+UNITS = {
+    "shop": {"kind": "rclone", "remote": "drive", "path": "work/shop", "mode": "pull", "every": "15m",
+             "inherit": False, "ignore_add": [], "ignore_remove": []},
+    "pulled": {"kind": "rclone", "remote": "drive", "path": "pulled", "mode": "push", "every": "manual",
+               "inherit": False, "ignore_add": [], "ignore_remove": []},
+}
+
+
+class UnitSystem:
+    """A fake command runner for a unit's systemd side: its state is the one word `systemctl is-active` answers (not a yes-or-no), every
+    command is recorded, a stop really stops, and the global timer is refused - the pause is for one unit, never the schedule's own clock."""
+
+    def __init__(self, unit, state="inactive"):
+        self.unit, self.state, self.ran = unit, state, []
+
+    def __call__(self, argv, stdin=None, timeout=0, env=None):
+        self.ran.append(list(argv))
+        if argv[:2] == ["systemctl", "is-active"]:
+            if argv[-1] != self.unit:
+                return 3, "", ""
+            if "--quiet" in argv:
+                return (0 if self.state == "active" else 3), "", ""
+            return (0 if self.state == "active" else 3), self.state + "\n", ""
+        if argv[:2] == ["systemctl", "stop"]:
+            if argv[-1] == self.unit:
+                self.state = "inactive"
+            return 0, "", ""
+        if argv[0] == "systemctl" and len(argv) > 1 and argv[1] in ("enable", "disable"):
+            raise AssertionError("the global timer is the owner's, not the pause's: %s" % argv)
+        return 0, "", ""
+
+    def stops(self):
+        return [a for a in self.ran if a[:2] == ["systemctl", "stop"]]
+
+
+class SlowStop(UnitSystem):
+    """A stop that is still running: the unit answers a dead state only after `dead_after` polls."""
+
+    def __init__(self, unit, dead_after):
+        super().__init__(unit, state="deactivating")
+        self.dead_after, self.polls = dead_after, 0
+
+    def __call__(self, argv, stdin=None, timeout=0, env=None):
+        if argv[:2] == ["systemctl", "is-active"] and "--quiet" not in argv and argv[-1] == self.unit:
+            self.polls += 1
+            if self.polls > self.dead_after:
+                self.state = "inactive"
+        if argv[:2] == ["systemctl", "stop"]:
+            self.ran.append(list(argv))
+            return 0, "", ""                                                    # issued; the unit takes its time
+        return super().__call__(argv, stdin=stdin, timeout=timeout, env=env)
+
+
+@pytest.fixture
+def pjobs(hostlib, tmp_path, monkeypatch):
+    """A scratch app host: its registry copy, the projects root, the state door - the shape v2's `jobs` fixture builds for the run tests."""
+    mod, store = hostlib["projjobs"], hostlib["projstore"]
+    root = tmp_path / "projects"
+    for key in UNITS:
+        (root / key).mkdir(parents=True)
+    copy = tmp_path / "copy.json"
+    copy.write_text(json.dumps({"sync_units": UNITS, "sync_projects": {}, "sync_ignore": [], "listed": list(UNITS), "zone": "UTC"}))
+    monkeypatch.setattr(hostlib["projectsource"], "COPY", str(copy))
+    monkeypatch.setenv("APP_HOST_PROJECTS_ROOT", str(root))
+    monkeypatch.delenv("RIG_SYNC_DATA", raising=False)
+    monkeypatch.setattr(hostlib["projectsource"], "STORE", str(tmp_path / "no-store.json"))
+    monkeypatch.setattr(mod, "WORK", str(tmp_path / "work"))
+    monkeypatch.setattr(mod, "NOTIFY", str(tmp_path / "rig-notify"))
+    monkeypatch.setattr(store, "CONF_DIR", str(tmp_path / "rclone"))
+    monkeypatch.setattr(store, "CACHE", str(tmp_path / "rclone-cache"))
+    (tmp_path / "rig-notify").write_text("")
+    hostlib["projlib"].write_state(store.STATE, {"drive": {"bisync_ok": True, "modtime": True}})
+    return mod, root
+
+
+def _rclone_ok(argv, timeout=0, **_kw):
+    if "--log-file" in argv:
+        log = argv[argv.index("--log-file") + 1]
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        with open(log, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"level": "notice", "stats": {"bytes": 1, "transfers": 1, "deletes": 0, "errors": 0}}) + "\n")
+    return 0, "", ""
+
+
+# ---------------------------------------------------------------------------------------------------- the hold lands, and what it blocks
+
+def test_the_hold_lands_before_the_stop_and_blocks_every_start(pjobs):
+    mod, _root = pjobs
+    unit = mod.unit_name("shop")
+    system = UnitSystem(unit, "inactive")
+    assert mod.due(UNITS["shop"], {}, 9_000_000_000.0) is True                                    # owed, before the hold
+    answer = mod.pause("shop", "guard-1", runner=system, now=1000.0, clock=lambda: 1234.0)
+    assert answer["ok"] and answer["confirmed"] and answer["stopped"] is False and answer["problems"] == []
+    assert system.stops() == [] and answer["paused"] == {"by": "guard-1", "at": 1000, "confirmed_at": 1234}
+    held = mod.record("shop")
+    assert held["paused"] == {"by": "guard-1", "at": 1000, "confirmed_at": 1234}
+    state_file = os.path.join(mod.projlib.STATE, "jobs", mod.slug("shop") + ".json")              # the hold is the record, through the state door
+    assert json.load(open(state_file, encoding="utf-8"))["paused"]["by"] == "guard-1"
+    assert mod.due(UNITS["shop"], held, 9_000_000_000.0) is False
+    for op in ("run", "dry"):                                                                  # explicit starts, a dry one included
+        answer = mod.start("shop", op, runner=system)
+        assert answer["ok"] is False and "paused by guard-1" in answer["problems"][0], op
+    assert not [a for a in system.ran if a[0] == "systemd-run"]
+    answer = mod.resolve("shop", "keep-server", runner=system)
+    assert answer["ok"] is False and "lift the pause" in answer["problems"][0]
+    assert mod.start("pulled", "run", runner=system)["ok"] is True                              # another unit's run is not the held one's
+
+
+def test_a_second_holder_neither_takes_nor_lifts_the_hold(pjobs):
+    mod, _root = pjobs
+    system = UnitSystem(mod.unit_name("shop"), "inactive")
+    mod.save("shop", {"paused": {"by": "guard-1", "at": 5}})
+    answer = mod.pause("shop", "guard-2", runner=system, now=1000.0)
+    assert answer["ok"] is False and answer["problems"] == ["shop is paused by guard-1: only that holder lifts it"]
+    assert mod.record("shop")["paused"]["by"] == "guard-1" and system.stops() == []              # it did not stop the unit either
+    answer = mod.resume("shop", "guard-2", runner=system)
+    assert answer["ok"] is False and answer["problems"] == ["shop is paused by guard-1: only that holder lifts it"]
+    assert "paused" in mod.record("shop")
+    assert mod.resume("shop", "guard-1", runner=system)["ok"] is True and "paused" not in mod.record("shop")
+
+
+def test_the_hold_is_idempotent_for_its_own_holder(pjobs):
+    mod, _root = pjobs
+    system = UnitSystem(mod.unit_name("shop"), "inactive")
+    mod.save("shop", {"paused": {"by": "guard-1", "at": 5}})
+    answer = mod.pause("shop", "guard-1", runner=system, now=1000.0, clock=lambda: 9.0)
+    assert answer["ok"] and mod.record("shop")["paused"]["at"] == 5                              # the first hold keeps its time
+
+
+def test_a_pause_takes_the_exact_key_and_names_its_holder(pjobs):
+    mod, _root = pjobs
+    system = UnitSystem(mod.unit_name("shop"), "inactive")
+    assert mod.pause("nope", "guard-1", runner=system)["ok"] is False
+    assert mod.pause("shop", "", runner=system)["ok"] is False
+    assert mod.pause("shop", "x" * 81, runner=system)["ok"] is False
+    assert mod.resume("nope", "guard-1", runner=system)["ok"] is False
+    assert "paused" not in mod.record("shop")                                                    # none of it landed
+
+
+# ---------------------------------------------------------------------------------------------------- the stop: exact name, confirmed dead, the lease
+
+def test_a_running_unit_is_stopped_by_its_exact_name_and_its_lease_goes_with_it(pjobs):
+    mod, root = pjobs
+    unit = mod.unit_name("shop")
+    ps.lease_take(str(root), "shop", "rig-projsync", "r-1", 30)                                  # the run's own lease
+    mod.save("shop", {"state": "running", "run": "r-1"})
+    system = UnitSystem(unit, "active")
+    answer = mod.pause("shop", "guard-1", runner=system, now=1000.0, clock=lambda: 1234.0)
+    assert answer["ok"] and answer["confirmed"] and answer["stopped"]
+    assert system.stops() == [["systemctl", "stop", unit]]                                       # one stop, the exact unit, nothing else
+    held = mod.record("shop")
+    assert held["state"] == "failed" and held["error"] == "stopped for pause (guard-1)"
+    assert held["paused"]["by"] == "guard-1" and held["paused"]["confirmed_at"] == 1234
+    assert ps.lease_read(str(root), "shop") == {}                                                # the stopped run never ran its finally
+    assert mod.resume("shop", "guard-1", runner=system)["ok"] is True                            # dead, and the same name lifts it
+    held = mod.execute("shop", "run", runner=_rclone_ok, now=2000.0)                             # and the slot is really back
+    assert held["state"] == "ok" and "waited" not in held
+
+
+def test_the_pause_never_breaks_a_writers_lease(pjobs):
+    mod, root = pjobs
+    unit = mod.unit_name("shop")
+    ps.lease_take(str(root), "shop", "merge", "w9", 10)                                          # a rig writer's lease is not the run's
+    mod.save("shop", {"state": "queued"})
+    answer = mod.pause("shop", "guard-1", runner=UnitSystem(unit, "activating"), now=1000.0)
+    assert answer["ok"] and answer["confirmed"] and answer["stopped"]
+    assert ps.lease_read(str(root), "shop").get("holder") == "merge"                              # the writer keeps its slot
+
+
+def test_stopping_is_told_apart_from_stopped(pjobs):
+    mod, _root = pjobs
+    unit = mod.unit_name("shop")
+    slow = SlowStop(unit, 10 ** 9)
+    sleeps = []
+    answer = mod.pause("shop", "guard-1", runner=slow, now=1000.0, wait=6, poll=2, sleep=sleeps.append)
+    assert answer["ok"] is True and answer["confirmed"] is False and answer["stopped"] is True
+    assert answer["problems"] == ["shop is still stopping: retry the pause once it is a dead unit"]
+    assert sleeps == [2, 2, 2] and slow.stops() == [["systemctl", "stop", unit]]
+    assert "confirmed_at" not in mod.record("shop")["paused"]                                     # the hold stays on, unconfirmed
+    answer = mod.resume("shop", "guard-1", runner=slow)
+    assert answer["ok"] is False and "still stopping" in answer["problems"][0]                    # the same name, but the unit is not dead yet
+    fast = SlowStop(unit, 0)
+    answer = mod.pause("shop", "guard-1", runner=fast, now=1100.0, wait=6, poll=2, sleep=lambda _s: None)
+    assert answer["ok"] and answer["confirmed"] and answer["stopped"] is False and fast.stops() == []
+    assert mod.record("shop")["paused"]["at"] == 1000 and "confirmed_at" in mod.record("shop")["paused"]  # the first hold kept its time
+    assert mod.resume("shop", "guard-1", runner=fast)["ok"] is True and "paused" not in mod.record("shop")
+
+
+# ---------------------------------------------------------------------------------------------------- the run that was waking, and the tick
+
+def test_a_run_waking_meets_the_hold_before_any_change(pjobs):
+    mod, root = pjobs
+    mod.save("shop", {"paused": {"by": "guard-1", "at": 1}})
+
+    def no_rclone(argv, **_kw):
+        raise AssertionError("the held unit's run must not run rclone: %s" % argv)
+
+    held = mod.execute("shop", "run", runner=no_rclone, now=500.0)
+    assert held["state"] == "idle" and held["waited"].startswith("paused (guard-1)")
+    assert ps.lease_read(str(root), "shop") == {}                                                # the waking run gave its slot back
+
+
+def test_the_tick_keeps_a_held_unit_and_starts_nothing(pjobs):
+    mod, _root = pjobs
+    unit = mod.unit_name("shop")
+    now = 1_761_400_000.0
+    mod.save("shop", {"paused": {"by": "guard-1", "at": 1}, "state": "failed", "fails_in_row": 3, "last_ok": 0, "started": 0})
+    system = UnitSystem(unit, "inactive")
+    assert mod.tick(runner=system, now=now) == []                                                # no notice for it, and no start
+    assert not [a for a in system.ran if "rig-notify" in " ".join(a)]
+    assert not [a for a in system.ran if a[0] == "systemd-run"] and "told" not in mod.record("shop")
+    mod.projlib.write_state(os.path.join("jobs", mod.slug("shop") + ".json"),
+                            {"state": "failed", "fails_in_row": 3, "last_ok": 0, "started": 0})   # the same record, held by nobody
+    assert mod.tick(runner=system, now=now) == ["told  shop failed3", "start shop ok"]           # ... and the unheld one is told and started
+
+
+def test_a_resume_starts_nothing_and_the_schedule_comes_back(pjobs):
+    mod, _root = pjobs
+    unit = mod.unit_name("shop")
+    system = UnitSystem(unit, "inactive")
+    assert mod.pause("shop", "guard-1", runner=system, now=1000.0, clock=lambda: 1.0)["ok"]
+    before = len(system.ran)
+    assert mod.resume("shop", "guard-1", runner=system)["ok"] is True
+    assert system.ran[before:] == [["systemctl", "is-active", unit]]                             # it looked; it started nothing
+    assert "paused" not in mod.record("shop")
+    answer = mod.resume("shop", "guard-1", runner=system)
+    assert answer["ok"] is False and "not paused" in answer["problems"][0]
+    assert mod.start("shop", "run", runner=system)["ok"] is True                                 # the owner's start brings it back
+    assert [a for a in system.ran if a[0] == "systemd-run"] and mod.record("shop")["state"] == "queued"
