@@ -83,5 +83,23 @@ def task_check_verdict(row, head_now, changed=None):
     return run_verdict(row.get("check_green") if isinstance(row.get("check_green"), bool) else None, row.get("check_head"), head_now, changed)
 
 
+def acceptance_proven(row, head):
+    """Only a runner-attested execution of the declared check may substitute for a quote."""
+    row = row or {}
+    cmd = row.get("check_cmd")
+    proof = row.get("check_evidence")
+    if (not cmd or not isinstance(proof, dict) or proof.get("command") != cmd
+            or not head or proof.get("requested_head") != head or proof.get("verdict") != GREEN
+            or task_check_verdict(row, head)[0] != GREEN):
+        return False
+    steps = proof.get("steps")
+    expected_red = row.get("check_expect") in ("runs", "measures")
+    return isinstance(steps, list) and bool(steps) and all(
+        isinstance(step, dict) and step.get("tested_head") == head and type(step.get("exit")) is int
+        and ((step.get("verdict") == GREEN and step["exit"] == 0)
+             or (expected_red and step.get("verdict") == RED and step["exit"] != 0))
+        for step in steps)
+
+
 __all__ = ["CODE_CHANGED", "DOC_EXT", "DOC_NAMES", "GREEN", "HEAD_UNREADABLE", "MOVED", "NO_HEAD", "RED", "STALE", "UNMEASURED", "task_check_verdict",
            "code_files", "is_docs_path", "run_verdict", "same_head", "suite_verdict"]

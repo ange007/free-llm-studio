@@ -530,11 +530,16 @@ def _remote(verb: str, app: str, arg: str = "", worktree: str = "", timeout: int
                     "output": ""}
         out = (proc.stdout or "") + (proc.stderr or "")
     exit_code = None
+    tested_head = None
     if EXIT_MARKER in out:
         head, tail = out.rsplit(EXIT_MARKER, 1)
         digits = tail.split("---")[0].strip()
         exit_code = int(digits) if digits.isdigit() else None
         out = head
+        stamp = re.search(r"\n---TESTED-HEAD:([0-9a-f]{40}|unverified)---\n\Z", out)
+        if stamp and exit_code is not None:
+            tested_head = "" if stamp[1] == "unverified" else stamp[1]
+            out = out[:stamp.start()]
 
     out = out.strip()
     result = {
@@ -543,6 +548,8 @@ def _remote(verb: str, app: str, arg: str = "", worktree: str = "", timeout: int
         "exit_code": exit_code,
         "denied": out.startswith("DENIED:"),
     }
+    if tested_head is not None:
+        result["tested_head"] = tested_head
     raw_log = ""
     if verb in TRIMMED_VERBS and obs_trim is not None:
         # The same trimmer a room's own terminal output goes through (obs_trim.py, mounted from the canvas

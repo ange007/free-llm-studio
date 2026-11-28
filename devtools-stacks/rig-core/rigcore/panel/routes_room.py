@@ -170,7 +170,7 @@ def _act_delete(room):
         return ctx._json({"ok": False, "error": str(error)[:200]}, 409)
     try:
         panel.stop_room_before_removal(cid, who="panel-delete")
-        _agentwork_results.before_delete(cid, data.get("agent_result_sha256"))
+        _agentwork_results.before_delete(cid, data.get("agent_result_sha256"), tags=room.tags)
         response_status = _canvas.status_or_raise(_canvas.request("delete", "/conversations/%s" % cid, timeout=120))
         # `why`: a rig timer's reason (`room-superseded-close`: `room-gc saved: ...`, names only) - the one quiet line per deleted room
         # the daily summary counts (`rig-health-daily`, `why=room-gc`)

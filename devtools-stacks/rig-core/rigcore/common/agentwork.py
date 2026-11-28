@@ -302,6 +302,25 @@ def result(store, cid):
     return fs.read_json(os.path.join(store, "results", cid, "result.json"), {}, dict)
 
 
+def _terminal_path(store, cid):
+    if not ID.fullmatch(cid):
+        raise ValueError("invalid room id")
+    return os.path.join(store, "results", cid, "terminal.json")
+
+
+def terminal_result(store, cid):
+    return fs.read_json(_terminal_path(store, cid), {}, dict)
+
+
+def save_terminal(store, cid, record):
+    """The compact pre-delete record shares the result directory and its retention."""
+    prior = terminal_result(store, cid)
+    manifest = dict(record, version=1, cid=cid)
+    if prior and {key: value for key, value in prior.items() if key != "captured_at"} == manifest:
+        return
+    fs.write_json(_terminal_path(store, cid), dict(manifest, captured_at=time.time()), mode=0o600)
+
+
 def chunk(store, cid, offset=0, sha256=None):
     info = result(store, cid)
     if not info or not isinstance(offset, int) or offset < 0:
@@ -327,8 +346,9 @@ def prune_results(store, present, keep_days, now=None):
         target = os.path.join(folder, cid)
         if not ID.fullmatch(cid) or cid in present or os.path.islink(target) or not os.path.isdir(target):
             continue
-        info = result(store, cid)
-        if info and now - float(info.get("captured_at", now)) > keep_days * 24 * 60 * 60:
+        terminal = terminal_result(store, cid)
+        captures = [float(info.get("captured_at", now)) for info in (result(store, cid), terminal) if info]
+        if captures and now - max(captures) > keep_days * 24 * 60 * 60:
             shutil.rmtree(target)
             removed.append(cid)
     if removed:

@@ -31,24 +31,38 @@ def _row(**extra):
     return row
 
 
+def _proof(command=CHECK, tested=HEAD):
+    return {"command": command, "requested_head": HEAD, "verdict": "green",
+            "steps": [{"command": command, "tested_head": tested, "exit": 0, "verdict": "green"}]}
+
+
 # ---------------------------------------------------------------- the rig's own green run is the proof
 
 def test_a_head_the_rig_measured_green_is_never_bad_over_a_quote():
-    row = _row(check_green=True, check_head=HEAD)
+    row = _row(check_green=True, check_head=HEAD, check_evidence=_proof())
     assert outcome.attempt_ended_badly(row, None, HEAD) == ""
     assert outcome.done_claim_problem(row, HEAD) == ""
     assert outcome.soft_quote_note(row, HEAD) == i18n.t("outcome.quote_soft", problem=NOT_FOUND)          # kept as a note
 
 
 def test_a_refusal_over_the_quote_is_no_bad_attempt_when_the_head_is_green():
-    row = _row(outcome="partial", outcome_claimed="done", check_green=True, check_head=HEAD)
+    row = _row(outcome="partial", outcome_claimed="done", check_green=True, check_head=HEAD, check_evidence=_proof())
     assert outcome.attempt_ended_badly(row, None, HEAD) == ""
     assert outcome.attempt_ended_badly(dict(row, check_green=None), None, HEAD)           # the same row with no measurement: the room said partial
 
 
 def test_a_green_run_of_another_head_does_not_vouch():
-    row = _row(check_green=True, check_head="b" * 40)
+    row = _row(check_green=True, check_head="b" * 40, check_evidence=_proof(tested="b" * 40))
     assert "acceptance quote" in outcome.attempt_ended_badly(row, None, HEAD)
+
+
+def test_broad_legacy_or_wrong_command_green_does_not_replace_acceptance():
+    suite = dict(outcome="done", outcome_quote_problem=NOT_FOUND, test_green=True, test_head=HEAD)
+    assert outcome.done_claim_problem(suite, HEAD) == NOT_FOUND
+    row = _row(check_green=True, check_head=HEAD)
+    assert outcome.done_claim_problem(row, HEAD) == NOT_FOUND
+    assert outcome.done_claim_problem(dict(row, check_evidence=_proof("npm test")), HEAD) == NOT_FOUND
+    assert outcome.done_claim_problem(dict(row, check_evidence=_proof(tested="b" * 40)), HEAD) == NOT_FOUND
 
 
 def test_a_red_check_on_the_head_is_a_bad_attempt_even_with_a_good_quote():
