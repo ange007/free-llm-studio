@@ -84,6 +84,39 @@ def test_projects_has_no_sideways_scroll_no_low_contrast_and_big_enough_controls
 
 # ------------------------------------------------------------------ what the page says
 
+def test_base_pin_preview_runs_only_on_explicit_request(browser, review_server_live):
+    base_url, _token, rs, tmp_path = review_server_live
+    _serve_projects(rs, tmp_path)
+    context, page = _context(browser, "desk", "light")
+    requests = []
+
+    def preview(route):
+        requests.append(route.request.post_data_json)
+        route.fulfill(content_type="application/json", body=json.dumps({"ok": False, "error": "Preview unavailable"}))
+
+    page.route("**/api/base-pin", preview)
+    errors = _open(page, base_url)
+    fold = page.locator("details[data-o='demo:set']")
+    page.locator("details.proj[data-o='demo'] > summary").click()
+    fold.evaluate("""el => new Promise(resolve => {
+        el.addEventListener('toggle', () => requestAnimationFrame(resolve), {once: true});
+        el.querySelector('summary').click();
+    })""")
+    assert fold.get_attribute("open") is not None
+    page.wait_for_load_state("networkidle")
+    assert requests == [], "opening or restoring a fold must not start a preview"
+
+    with page.expect_response("**/api/base-pin", timeout=5000):
+        fold.locator("button[data-bb-load]").click(timeout=3000)
+    assert requests == [{"action": "preview", "project": "demo", "ref": ""}]
+    fold.locator("button[data-bb-load]").wait_for(timeout=5000)
+    assert "Preview unavailable" in fold.inner_text(), (errors, fold.inner_text())
+    page.wait_for_load_state("networkidle")
+    assert requests == [{"action": "preview", "project": "demo", "ref": ""}]
+    assert not errors, errors
+    context.close()
+
+
 def test_the_desk_is_a_compact_table_one_row_per_project_with_the_numbers_of_the_inbox(browser, review_server_live):
     base_url, _token, rs, tmp_path = review_server_live
     _serve_projects(rs, tmp_path)

@@ -110,7 +110,7 @@ addDict({
     pol_askMerge: "Кімнати проєкту {project} зливатимуться самі, без рішення в панелі. Увімкнути?",
     pol_askSafe: "Позначити {project} як «безпечно паралельно»? Друга й третя кімнати працюватимуть одночасно, коли їхні задачі не перетинаються файлами, а npm install у спільний node_modules буде заборонено: залежності ставить rig.",
     pol_done: "{project}: збережено", pol_fail: "Не збережено: сервер відхилив зміну.",
-    bb_title: "Базова гілка", bb_pinned: "Закріплено: {branch} (ревізія {rev})", bb_unpinned: "Не закріплено: діє звичайне визначення бази (ревізія {rev})",
+    bb_title: "Базова гілка", bb_load: "Завантажити гілки", bb_pinned: "Закріплено: {branch} (ревізія {rev})", bb_unpinned: "Не закріплено: діє звичайне визначення бази (ревізія {rev})",
     bb_pick: "Гілка", bb_apply: "закріпити", bb_willpin: "Буде закріплено: {branch} ({sha})", bb_local: "джерело дивиться на іншу голову",
     bb_gate: "Виконання закріплення вимкнено (BASE_PIN_ENFORCE): показати можна, закріпити — ні.",
     bb_ask: "Закріпити базу проєкту на {branch}? Нові кімнати проєкту розпочинатимуться від цієї гілки, доки закріплення не змінять.",
@@ -137,7 +137,7 @@ addDict({
     pol_askMerge: "Project {project}'s rooms will merge themselves, with no decision in the panel. Turn it on?",
     pol_askSafe: "Mark {project} as parallel-safe? A second and third room will work at once when their tasks do not overlap in files, and npm install into the shared node_modules is refused: the rig installs the dependencies.",
     pol_done: "{project}: saved", pol_fail: "Not saved: the server refused the change.",
-    bb_title: "Base branch", bb_pinned: "Pinned: {branch} (revision {rev})", bb_unpinned: "Not pinned: the ordinary base resolution stands (revision {rev})",
+    bb_title: "Base branch", bb_load: "Load branches", bb_pinned: "Pinned: {branch} (revision {rev})", bb_unpinned: "Not pinned: the ordinary base resolution stands (revision {rev})",
     bb_pick: "Branch", bb_apply: "pin", bb_willpin: "Will be pinned: {branch} ({sha})", bb_local: "the source points elsewhere",
     bb_gate: "Pinning is off (BASE_PIN_ENFORCE): it can be shown, not set.",
     bb_ask: "Pin the project's base to {branch}? New rooms of the project will start from this branch until the pin changes.",
@@ -197,15 +197,20 @@ function policyHtml(project){
 // A project's base branch (POST /api/base-pin, rigcore.panel.basepinsel): the pinned base with its revision, the exact
 // local heads the app host attested, and the branch the owner is considering. The preview is the only read (an empty ref
 // previews the project as it stands: the heads, the pin, no branch chosen), and the pin is the only write - it applies the
-// preview the select just made, with the digest that preview carried, after the owner's confirm. The data is read when the
-// owner opens the settings fold; a refusal (no host key, an unreadable store, a room still open) is its own sentence.
+// preview the select just made, with the digest that preview carried, after the owner's confirm. Loading the branches
+// is explicit: opening or restoring the settings fold does not probe the host.
 function baseBranchHtml(project){
   const b = PJ.basepin[project];
+  const box = "<div class=bb tabindex=-1 data-bb='" + esc(project) + "'>";
   const head = "<p class=sub>" + esc(t("bb_title")) + "</p>";
-  if(!b || b.state === "loading") return "<div class=bb data-bb='" + esc(project) + "'>" + head +
-    "<p class=sub data-bb-line>" + esc(t("bb_loading")) + "</p></div>";
-  if(b.state === "fail") return "<div class=bb data-bb='" + esc(project) + "'>" + head +
-    "<p class='sub err' data-bb-line>" + esc(b.error || t("bb_fail", {e: "?"})) + "</p></div>";
+  const load = "<button type=button class=btn data-bb-load>" + esc(t("bb_load")) + "</button>";
+  if(!b || b.state !== "ok"){
+    const loading = b && b.state === "loading";
+    const line = loading ? t("bb_loading") : b ? b.error || t("bb_fail", {e: "?"}) : "";
+    const cls = loading ? "sub" : "sub err";
+    return box + head +
+      (line ? "<p class='" + cls + "' data-bb-line>" + esc(line) + "</p>" : "") + (loading ? "" : load) + "</div>";
+  }
   const pinned = b.pin && b.pin.state === "pinned";
   const options = Object.keys(b.heads || {}).sort().map(name =>
     "<option value='" + esc(name) + "'" + (b.sel && b.sel.name === name ? " selected" : pinned && b.pin.branch === name ? " selected" : "") + ">" + esc(name) + "</option>").join("");
@@ -215,7 +220,7 @@ function baseBranchHtml(project){
     : esc(t("bb_willpin", {branch: b.sel.name, sha: String(b.sel.sha || "").slice(0, 8)})) + (b.sel.onSource === false ? " · " + esc(t("bb_local")) : "");
   else if(b.busy) sel = esc(t("bb_loading"));
   const off = !b.enforced;
-  return "<div class=bb data-bb='" + esc(project) + "'>" + head +
+  return box + head +
     "<p class=sub data-bb-line>" + esc(state) + "</p>" +
     "<label>" + esc(t("bb_pick")) + " <select data-bb-select" + (off || b.busy ? " disabled" : "") + ">" + options + "</select></label>" +
     "<button type=button class=btn data-bb-apply" + (off || !b.sel || b.sel.err || b.busy ? " disabled" : "") + ">" + esc(t("bb_apply")) + "</button>" +
@@ -328,9 +333,6 @@ document.body.addEventListener("toggle", event => {
   const key = event.target.dataset && event.target.dataset.o;
   if(key){
     event.target.open ? PJ.open.add(key) : PJ.open.delete(key);
-    // the settings fold is the base branch's door: opening it reads the preview fresh (a read-only preview;
-    // a refusal - no host key, an unreadable store - is shown as its sentence)
-    if(event.target.open && key.slice(-4) === ":set") loadBasePin(String(key).slice(0, -4), true);
   }
   if(PLACE.done) keepPlace();
 }, true);
@@ -381,11 +383,23 @@ document.body.addEventListener("click", event => {
 });
 
 // ---------------------------------------------------------------- the project's base branch (POST /api/base-pin)
-async function loadBasePin(project, force){
+function redrawBasePin(project){
+  // drawAll keeps a project row with a focused control intact. Refresh just this section after its own action.
+  const selector = "[data-bb='" + CSS.escape(project) + "']";
+  const section = document.querySelector(selector);
+  if(!section) return;
+  const focused = section.contains(document.activeElement);
+  section.outerHTML = baseBranchHtml(project);
+  if(focused){
+    const next = document.querySelector(selector);
+    (next.querySelector("button:not(:disabled), select:not(:disabled)") || next).focus({preventScroll: true});
+  }
+}
+async function loadBasePin(project){
   const b = PJ.basepin[project];
-  if((b && b.state === "loading") || (b && b.state === "ok" && !force)) return;
+  if(b && b.state === "loading") return;
   PJ.basepin[project] = {state: "loading"};
-  draw();
+  redrawBasePin(project);
   try{
     const d = await post("/api/base-pin", {action: "preview", project, ref: ""});
     PJ.basepin[project] = d.ok
@@ -394,12 +408,12 @@ async function loadBasePin(project, force){
   } catch(error){
     PJ.basepin[project] = {state: "fail", error: t("bb_fail", {e: String(error)})};
   }
-  draw();
+  redrawBasePin(project);
 }
 async function selectBaseBranch(project, name){
   const b = PJ.basepin[project];
   if(!b || b.state !== "ok" || !b.enforced || b.busy) return;
-  b.busy = true; draw();
+  b.busy = true; redrawBasePin(project);
   try{
     const d = await post("/api/base-pin", {action: "preview", project, ref: name});
     b.sel = d.ok && d.preview.chosen
@@ -408,26 +422,26 @@ async function selectBaseBranch(project, name){
   } catch(error){
     b.sel = {name, err: t("bb_fail", {e: String(error)})};
   }
-  b.busy = false; draw();
+  b.busy = false; redrawBasePin(project);
 }
 async function applyBaseBranch(project){
   const b = PJ.basepin[project];
   if(!b || b.state !== "ok" || !b.enforced || !b.sel || b.sel.err || b.busy) return;
   const yes = await ask({action: t("bb_apply"), target: project, what: t("bb_ask", {branch: b.sel.name})});
   if(!yes) return;
-  b.busy = true; draw();
+  b.busy = true; redrawBasePin(project);
   try{
     const d = await post("/api/base-pin", {action: "apply", project, ref: b.sel.name, digest: b.sel.digest});
     if(d.ok){
       toast(t("bb_ok", {project, branch: d.branch}));
-      loadBasePin(project, true);                       // the receipt moved (the revision did): re-read it
+      loadBasePin(project);                             // the receipt moved (the revision did): re-read it
     } else {
       toast(d.error || d.code || "", "bad");
-      b.busy = false; draw();
+      b.busy = false; redrawBasePin(project);
     }
   } catch(error){
     toast(t("bb_fail", {e: String(error)}), "bad");
-    b.busy = false; draw();
+    b.busy = false; redrawBasePin(project);
   }
 }
 document.body.addEventListener("change", event => {
@@ -435,6 +449,8 @@ document.body.addEventListener("change", event => {
   if(el) selectBaseBranch(el.closest("[data-bb]").dataset.bb, el.value);
 });
 document.body.addEventListener("click", event => {
+  const load = event.target.closest("button[data-bb-load]");
+  if(load) return void loadBasePin(load.closest("[data-bb]").dataset.bb);
   const el = event.target.closest("button[data-bb-apply]");
   if(el && !el.disabled) applyBaseBranch(el.closest("[data-bb]").dataset.bb);
 });

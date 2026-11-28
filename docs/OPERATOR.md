@@ -942,7 +942,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   VM 105, which rings) only what needs him, once per incident: an abort on max-delete, a resync due, three failures in a row, a day without a good
   run, new conflicts. A good run says nothing. (These notices come from VM 105, so `noticerules.RULES`, the bridge's table, has no key for them.)
 - Rule: the sync page's OBSERVED branch (design 2026-11-27, project base branch and sync health) is a read-only observation, never a guess:
-  `rig-branchobs.timer` on VM 105 (5 min, enabled by the ship that carries it) runs `rig-projects branchobs tick` (`projbranch.py`), a bounded
+  `rig-branchobs.timer` on VM 105 (5 min, installed by the ship; enable with `systemctl enable --now rig-branchobs.timer` on VM 105) runs `rig-projects branchobs tick` (`projbranch.py`), a bounded
   pass (10 s per git call, 2 min total) over the registry's projects only, and keeps its readings in the sync state (`branchobs.json`): a project
   whose checkout is verified exactly (its own `.git`, top level of exactly its directory, HEAD on a branch whose ref exists - a sound linked
   worktree is one) is on that branch at the pass's time; a detached, unborn, broken or symlinked pointer, a parent's git or a missing directory
