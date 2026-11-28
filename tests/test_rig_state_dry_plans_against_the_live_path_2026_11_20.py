@@ -36,12 +36,56 @@ def test_a_plan_the_live_path_carried_out_agrees_and_one_it_did_not_disagrees_af
     assert rows == [] and [p["key"] for p in pending] == [CID]
     gone = snap(T0 + 60)
     pending, rows = compare.observe_plans(pending, before, gone, [], T0 + 60)
-    assert pending == [] and rows == [{"cmp": "agree", "kind": "close_room", "key": CID, "after_s": 60}]
+    assert pending == [] and rows == [{"cmp": "agree", "kind": "close_room", "key": CID, "after_s": 60, "rule": "orphan"}]
     pending, _ = compare.observe_plans([], before, before, [plan], T0)
-    pending, rows = compare.observe_plans(pending, before, before, [], T0 + compare.WINDOW_S - 1)
-    assert rows == [] and len(pending) == 1                                             # still inside its window
-    pending, rows = compare.observe_plans(pending, before, before, [], T0 + compare.WINDOW_S)
+    pending, rows = compare.observe_plans(pending, before, before, [], T0 + compare.CLOSE_ROOM_WINDOW_S - 1)
+    assert rows == [] and len(pending) == 1                                             # still inside its window (a close_room waits CLOSE_ROOM_WINDOW_S, the hourly sweep)
+    pending, rows = compare.observe_plans(pending, before, before, [], T0 + compare.CLOSE_ROOM_WINDOW_S)
     assert pending == [] and [(r["cmp"], r["kind"]) for r in rows] == [("disagree", "close_room")]
+
+
+def test_a_close_room_the_hourly_sweep_reaches_at_forty_min_agrees_not_a_false_disagreement():
+    # the failure it catches: measured 2026-11-28 on the live host, 465 of 1386 retained close_room disagreements had no sweep start in their
+    # window, because `room-superseded-close.timer` closes rooms hourly, not on the pages' cache - so the old shared 30-min window counted a room
+    # the closer had not reached yet a disagree. A close_room effect that lands at 40 min is agree, not disagree.
+    plan = {"kind": "close_room", "key": CID, "rule": "orphan", "due_at": T0}
+    before = snap(rooms={CID: room(close={"rule": "orphan"})})
+    pending, _ = compare.observe_plans([], before, before, [plan], T0)
+    in_between = snap(T0 + compare.WINDOW_S, rooms={CID: room(close={"rule": "orphan"})})         # 30 min in: the sweep is hourly and has not run
+    pending, rows = compare.observe_plans(pending, before, in_between, [], T0 + compare.WINDOW_S)
+    assert rows == [] and len(pending) == 1                                                    # not disagree yet: close_room is still inside its own, wider window
+    gone = snap(T0 + 2400.0)                                                                   # 40 min in the sweep closed it
+    pending, rows = compare.observe_plans(pending, before, gone, [], T0 + 2400.0)
+    assert pending == [] and [(r["cmp"], r["kind"]) for r in rows] == [("agree", "close_room")]
+    assert compare.WINDOW_S < compare.CLOSE_ROOM_WINDOW_S                                      # the wider window is why the 30-min mark is not a disagreement
+
+
+def test_an_act_of_any_other_kind_still_disagrees_at_thirty_min():
+    # only close_room got the wider window; every other act kind keeps WINDOW_S (the pages run on a cache), so a resolve_card whose old-holder
+    # card is still open at 40 min is a disagreement.
+    card = {"kind": "resolve_card", "key": KEY, "cid": OTHER, "why": "superseded", "new_holder": CID}
+    before = snap(rooms={OTHER: room(card={"open": 1})})
+    pending, _ = compare.observe_plans([], before, before, [card], T0)
+    pending, rows = compare.observe_plans(pending, before, before, [], T0 + 2400.0)
+    assert pending == [] and rows == [{"cmp": "disagree", "kind": "resolve_card", "key": KEY, "after_s": 2400}]
+
+
+def test_a_close_room_verdict_carries_the_plan_rule_and_other_kinds_keep_their_shape():
+    # the close_room verdict row carries the plan's `rule` (2026-11-28: disagreements are read per rule - done/superseded/orphan); a row of any
+    # other kind keeps its shape, since it was never given that key.
+    plan = {"kind": "close_room", "key": CID, "rule": "superseded", "due_at": T0}
+    before = snap(rooms={CID: room(close={"rule": "superseded"})})
+    pending, _ = compare.observe_plans([], before, before, [plan], T0)
+    _, rows = compare.observe_plans(pending, before, snap(T0 + 60), [], T0 + 60)
+    assert rows == [{"cmp": "agree", "kind": "close_room", "key": CID, "after_s": 60, "rule": "superseded"}]
+    pending, _ = compare.observe_plans([], before, before, [plan], T0)
+    _, rows = compare.observe_plans(pending, before, before, [], T0 + compare.CLOSE_ROOM_WINDOW_S)
+    assert rows == [{"cmp": "disagree", "kind": "close_room", "key": CID, "after_s": int(compare.CLOSE_ROOM_WINDOW_S), "rule": "superseded"}]
+    card = {"kind": "resolve_card", "key": KEY, "cid": OTHER, "why": "superseded", "new_holder": CID}
+    held = snap(rooms={OTHER: room(card={"open": 1})})
+    pending, _ = compare.observe_plans([], held, held, [card], T0)
+    _, rows = compare.observe_plans(pending, held, held, [], T0 + 2400.0)
+    assert rows == [{"cmp": "disagree", "kind": "resolve_card", "key": KEY, "after_s": 2400}]   # no `rule` key on a kind that carries none
 
 
 def test_every_kind_of_plan_has_its_own_effect():
@@ -116,6 +160,30 @@ def test_a_day_is_counted_once_and_shadow_jsonl_keeps_fourteen_days(tmp_path):
     assert any(line.startswith("dry-compare %s: agree 3, disagree 1, live-only 1 of 5 (60.0%% agree)" % compare.day_of(now - 3 * DAY)) for line in said)
     assert compare.daily(folder, now + DAY, {}, said.append) == []                           # the days are in the summary file already: not counted twice
     assert len(rows_of(folder, compare.SUMMARY_FILE)) == 2 and "agree of" in compare.report_days(folder)
+
+
+def test_the_summary_line_splits_a_days_close_room_disagreements_by_rule(tmp_path):
+    # 2026-11-28: the disagreements were only counted per kind. A close_room verdict now carries its `rule`, so a day's line names how its close_room
+    # disagreements split by rule - what is left to read is done/superseded/orphan, not the whole close_room count. Measured on the live host that day:
+    # done 5918, superseded 305, orphan 30.
+    folder, now = str(tmp_path), T0 + 40 * DAY
+    when = now - 2 * DAY
+    day = compare.day_of(when)
+
+    def row(cmp, kind, key, rule=None):
+        return dict({"cmp": cmp, "kind": kind, "key": key, "at": when}, **({"rule": rule} if rule else {}))
+    raw = [row("agree", "close_room", "a", "orphan"),
+           row("disagree", "close_room", "b", "done"), row("disagree", "close_room", "c", "done"),
+           row("disagree", "close_room", "d", "superseded"),
+           row("disagree", "resolve_card", KEY)]                       # a non-close_room disagreement is in the day's count, not in the split
+    with open(os.path.join(folder, compare.SHADOW_FILE), "w") as handle:
+        handle.write("".join(json.dumps(r) + "\n" for r in raw))
+    found = compare.summarize_days(raw)
+    with open(os.path.join(folder, compare.SUMMARY_FILE), "w") as handle:
+        handle.write(json.dumps(dict(found[day], day=day)) + "\n")
+    line = next(l for l in compare.report_days(folder).splitlines() if l.startswith("dry-compare %s:" % day))
+    assert "agree 1, disagree 4, live-only 0 of 5" in line
+    assert line.endswith("(close_room by rule: done 2, superseded 1)")  # most first, orphan was agree so it is not here
 
 
 def test_summary_is_a_cli_door(tmp_path, capsys):
