@@ -27,10 +27,10 @@ A PAUSE (an internal seam, no door of its own): a holder that takes a unit by it
 a save of the job can neither drop nor overwrite it. It is written under the unit's lock (`jobs/<slug>.lock`, a kernel flock released by
 the process's death, so a stopped run cannot leak it) - and so is a start's commit (its look and the systemd-run) and a run's commit
 (its lease taken, the record says running): the three are serialized, so a start whose look passed cannot commit its run after the hold,
-and a run that was waking meets the hold at its own commit. A run that is active or stopping is stopped by its exact unit name (nothing
-else is ever stopped); the stop and the asking for a dead state run without the lock (bounded, and a waiter the stop is about to end
-cannot wedge it), and the hold is confirmed only when the unit answers inactive or failed - an issued stop alone is not it. The resume
-is by the same name, under the lock, once the unit it names is a dead one, and it starts nothing at once: the unit's own schedule (or
+and a run that was waking meets the hold at its own commit. Conflict resolution also moves files under this lock. A run that is active
+or stopping is stopped by its exact unit name. The stop and polling run without the unit lock so the job can wind down. A separate
+lock serializes pause attempts with resume. Confirmation and lease cleanup require systemd to verify the unit is stopped or absent.
+The resume is by the same name, once the unit it names is stopped or absent, and it starts nothing at once: the unit's schedule (or
 the owner's start) brings the next run.
 """
 import contextlib
@@ -107,15 +107,16 @@ def hold(key):
 
 
 @contextlib.contextmanager
-def unit_lock(key, wait=None, sleep=time.sleep, clock=time.time):
+def unit_lock(key, wait=None, sleep=time.sleep, clock=time.time, pause_operation=False):
     """The unit's lock: what it serializes is the guard hold's write against a start's commit (its look and the systemd-run) and a run's
     commit (its lease taken, the record saying running), and the resume's removal - so a start whose look passed cannot commit its run
     after the hold, and a run that was waking meets the hold at its own commit. It is a kernel flock on `jobs/<slug>.lock`, released by
-    the process's death (a SIGTERM'd run cannot leak it), and the holder's long work (the stop, the asking for a dead state) is outside
-    it - so a waiter the stop is about to end cannot wedge the holder. `wait` (LOCK_WAIT) bounds the asking: a timeout is a
-    UnitLockBusy, never a pass. Callers must run on the host that owns projlib.STATE (the app host): the lock is local to it."""
+    the process's death. Conflict resolution holds it through its file moves. The stop runs outside it so a waiter the stop is about to
+    end cannot wedge the holder. Pause and resume take the separate pause-operation lock before taking this lock; jobs never need that
+    outer lock. `wait` (LOCK_WAIT) bounds the asking: a timeout is a UnitLockBusy. Both locks are local to the host owning projlib.STATE."""
     wait = LOCK_WAIT if wait is None else wait
-    path = projlib.state_path(os.path.join(JOBS, slug(key) + ".lock"))
+    suffix = ".pause.lock" if pause_operation else ".lock"
+    path = projlib.state_path(os.path.join(JOBS, slug(key) + suffix))
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o644)
     deadline = clock() + wait
@@ -126,7 +127,7 @@ def unit_lock(key, wait=None, sleep=time.sleep, clock=time.time):
                 break
             except (BlockingIOError, InterruptedError):
                 if clock() >= deadline:
-                    raise UnitLockBusy("the unit %s is locked: a pause or a start is committing, try again" % key)
+                    raise UnitLockBusy("the unit %s is locked: another operation is in progress, try again" % key)
                 sleep(LOCK_POLL)
         yield
     finally:
@@ -275,34 +276,35 @@ def execute(key, op, runner=projlib.run, now=None, sleep=time.sleep):
     if problems:
         return save(key, {"state": "failed", "op": op, "finished": int(now), "error": "; ".join(problems)[:400]})
     timeout = int(unit.get("timeout_min") or DEFAULT_TIMEOUT_MIN)
-    held = projectsource.lease_take(root, key, "rig-projsync", run, timeout + 5, now)
-    for _ in range(12):                                             # a rig writer's lease: up to two minutes, then the slot goes back
-        if not held or held.startswith("rig-projsync "):
-            break
-        sleep(10)
-        held = projectsource.lease_take(root, key, "rig-projsync", run, timeout + 5)
-    if held:
-        return save(key, {"state": "idle", "waited": held[:120], "waited_at": int(now)})
     date = datetime.datetime.fromtimestamp(now).strftime("%Y-%m-%d")
     log = os.path.join(WORK, "runs", slug(key), "%d-%s.jsonl" % (int(now), op))
-    os.makedirs(os.path.dirname(log), exist_ok=True)
-    os.makedirs(os.path.join(WORK, "bisync", slug(key)), mode=0o700, exist_ok=True)
-    projlib.write_atomic(os.path.join(WORK, "filters", slug(key) + ".rules"), filters_text(key, unit, root), 0o644)
     dry, bisync = op.endswith("dry"), unit.get("mode") == "bisync"
+    leased = False
     try:
-        with unit_lock(key):                                                   # the commit is under the lock: a hold that landed before it is seen here
-            gate = hold(key)
-            if gate.get("by"):                                                # ... and one that lands after it is the next run's problem, met the same way
-                projectsource.lease_drop(root, key, run)
-                return save(key, {"state": "idle", "waited": ("paused (%s): no run started" % pause_holder(gate))[:120],
-                                  "waited_at": int(now)})
-            before = record(key)
-            save(key, {"state": "running", "op": op, "run": run, "log": log, ("dry_started" if dry else "started"): int(now)})   # a dry run is no slot
-    except UnitLockBusy:
-        projectsource.lease_drop(root, key, run)
-        return save(key, {"state": "idle", "waited": "the unit is locked: no run started"[:120], "waited_at": int(now)})
-    local, rc, err, pruned = os.path.join(root, key), 0, "", False
-    try:
+        for attempt in range(13):                                  # a writer's lease: up to 12 waits, outside the unit lock
+            if attempt:
+                sleep(10)
+            try:
+                with unit_lock(key):
+                    gate = hold(key)
+                    if gate.get("by"):
+                        return save(key, {"state": "idle", "waited": ("paused (%s): no run started" % pause_holder(gate))[:120],
+                                          "waited_at": int(now)})
+                    held = projectsource.lease_take(root, key, "rig-projsync", run, timeout + 5, now if not attempt else None)
+                    if not held:
+                        leased = True
+                        before = record(key)
+                        save(key, {"state": "running", "op": op, "run": run, "log": log,
+                                   ("dry_started" if dry else "started"): int(now)})
+                        break
+                    if held.startswith("rig-projsync ") or attempt == 12:
+                        return save(key, {"state": "idle", "waited": held[:120], "waited_at": int(now)})
+            except UnitLockBusy:
+                return save(key, {"state": "idle", "waited": "the unit is locked: no run started", "waited_at": int(now)})
+        local, rc, err, pruned = os.path.join(root, key), 0, "", False
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        os.makedirs(os.path.join(WORK, "bisync", slug(key)), mode=0o700, exist_ok=True)
+        projlib.write_atomic(os.path.join(WORK, "filters", slug(key) + ".rules"), filters_text(key, unit, root), 0o644)
         if op.startswith("resync") and not dry:
             if not os.path.exists(os.path.join(local, "RCLONE_TEST")):   # the access check's file, this side (the plan touches the far one)
                 fs.atomic_write(os.path.join(local, "RCLONE_TEST"), "")
@@ -322,7 +324,8 @@ def execute(key, op, runner=projlib.run, now=None, sleep=time.sleep):
             prune(key, unit, root, runner, now)
             pruned = True
     finally:
-        projectsource.lease_drop(root, key, run)
+        if leased:
+            projectsource.lease_drop(root, key, run)
     found = conflicts(local) if bisync else []
     if dry:                                                         # a dry run reports; the unit's own state is what it was
         was = before.get("state") if before.get("state") not in (None, "queued", "running") else "idle"
@@ -404,17 +407,49 @@ def stop(key, runner=projlib.run):
     return {"ok": rc == 0, "problems": [] if rc == 0 else [err[:200]]}
 
 
-def unit_state(key, runner=projlib.run):
-    """The transient unit's systemd state as the one word it answers (active, activating, deactivating, inactive, failed). The word, not the
-    exit code: `active` alone is what `is-active --quiet` says yes to, and a stop that is still running says no but is not a dead unit."""
-    _rc, out, _err = runner(["systemctl", "is-active", unit_name(key)])
-    words = (out or "").split()
-    return words[-1] if words else "inactive"
+DEAD_STATES = ("inactive", "failed", "absent")
+LIVE_STATES = ("active", "activating", "deactivating", "reloading", "refreshing")
+
+
+def unit_state(key, runner=projlib.run, timeout=STOP_WAIT):
+    """The exact transient unit's state, `absent` when verified missing, or `unknown` if systemd cannot tell."""
+    name = unit_name(key)
+    deadline = time.monotonic() + timeout
+    rc, out, _err = runner(["systemctl", "is-active", name], timeout=timeout)
+    state = (out or "").strip()
+    if rc in (0, 3) and state in LIVE_STATES + ("inactive", "failed"):
+        return state
+    if rc == 4 or (rc in (0, 3) and state in ("unknown", "")):
+        # `is-active` varies by systemd version for a collected transient unit. An unknown status alone is not evidence of absence.
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return "unknown"
+        rc, out, _err = runner(["systemctl", "show", "--property=LoadState,ActiveState", name], timeout=remaining)
+        props = dict(line.split("=", 1) for line in (out or "").splitlines() if "=" in line)
+        if rc == 0 and props.get("LoadState") == "not-found" and props.get("ActiveState") == "inactive":
+            return "absent"
+    return "unknown"
 
 
 def pause_holder(state):
     """The name in a hold state ("?" when it names none): the one a refusal tells."""
     return str((state or {}).get("by") or "?")
+
+
+def _finish_pause(key, holder):
+    """Reconcile the stopped job under the unit lock, after systemd has verified it stopped."""
+    dead = record(key)
+    run = dead.get("run")
+    if run:
+        root = rigconf.app_host_projects_root()
+        lease = projectsource.lease_read(root, key)
+        if lease.get("holder") == "rig-projsync" and lease.get("run") == run:
+            projectsource.lease_drop(root, key, run)
+            if projectsource.lease_read(root, key) == lease:
+                return False
+    if dead.get("state") in ("queued", "running"):
+        save(key, {"state": "failed", "error": "stopped for pause (%s)" % holder})
+    return True
 
 
 def pause(key, holder, runner=projlib.run, now=None, wait=STOP_WAIT, poll=STOP_POLL, sleep=time.sleep, clock=time.time, reg=None):
@@ -435,45 +470,46 @@ def pause(key, holder, runner=projlib.run, now=None, wait=STOP_WAIT, poll=STOP_P
         return {"ok": False, "problems": ["a pause names its holder: the one name the resume is by (1-80 characters)"],
                 "paused": None, "confirmed": False, "stopped": False}
     try:
-        with unit_lock(key):
-            held_hold = hold(key)
-            if held_hold.get("by") and held_hold["by"] != holder:
-                return {"ok": False, "problems": ["%s is paused by %s: only that holder lifts it" % (key, held_hold["by"])],
-                        "paused": held_hold, "confirmed": bool(held_hold.get("confirmed_at")), "stopped": False}
-            projlib.write_state(hold_path(key), {"by": holder, "at": int(held_hold.get("at") or now)})   # the hold, before the stop
+        with unit_lock(key, pause_operation=True):
+            return _pause_locked(key, holder, runner, now, wait, poll, sleep, clock)
     except UnitLockBusy as busy:
-        return {"ok": False, "problems": [str(busy)], "paused": None, "confirmed": False, "stopped": False}
-    stopped, confirmed, live_seen = False, False, False
-    record_before = record(key)
-    for _ in range(max(1, int(wait // max(poll, 1)))):                    # without the lock: the hold is on disk and blocks every commit
-        state = unit_state(key, runner)
-        if state in ("inactive", "failed"):
-            confirmed = True
+        return {"ok": False, "problems": [str(busy)], "paused": hold(key) or None, "confirmed": False, "stopped": False}
+
+
+def _pause_locked(key, holder, runner, now, wait, poll, sleep, clock):
+    with unit_lock(key):
+        held = hold(key)
+        if held.get("by") and held["by"] != holder:
+            return {"ok": False, "problems": ["%s is paused by %s: only that holder lifts it" % (key, held["by"])],
+                    "paused": held, "confirmed": bool(held.get("confirmed_at")), "stopped": False}
+        pending = {"by": holder, "at": int(held.get("at") or now)}
+        projlib.write_state(hold_path(key), pending)
+
+    stopped = stop_attempted = False
+    deadline = time.monotonic() + wait
+    for attempt in range(max(1, int(wait // max(poll, 1)))):
+        if attempt and time.monotonic() >= deadline:
             break
-        if state in ("active", "activating", "deactivating") and not live_seen:
-            rc, _out, _err = runner(["systemctl", "stop", unit_name(key)])
-            stopped = stopped or rc == 0
-            if rc == 0 and record_before.get("state") in ("queued", "running"):
-                save(key, {"state": "failed", "error": "stopped for pause (%s)" % holder[:80]})
-        live_seen = state in ("active", "activating", "deactivating")
-        sleep(poll)
-    if confirmed:
-        try:
-            with unit_lock(key):
-                held_hold = hold(key)
-                if held_hold.get("by") == holder:                         # a resume by the same name in between takes the hold off
-                    projlib.write_state(hold_path(key), dict(held_hold, confirmed_at=int(clock())))
-                    dead = record(key)                                    # re-read: what the stopped run left is what its record says now
-                    for run_id in dict.fromkeys((record_before.get("run"), dead.get("run"))):   # both looks: the run may name itself after the first
-                        if run_id:
-                            root = rigconf.app_host_projects_root()
-                            lease = projectsource.lease_read(root, key)
-                            if lease.get("holder") == "rig-projsync" and lease.get("run") == run_id:  # a writer's lease is never touched
-                                projectsource.lease_drop(root, key, run_id)
-        except UnitLockBusy:
-            pass                                                          # the stamp is a retry's job; the unit is dead and the hold is on
-    return {"ok": True, "problems": [] if confirmed else ["%s is still stopping: retry the pause once it is a dead unit" % key],
-            "paused": dict(hold(key)), "confirmed": confirmed, "stopped": stopped}
+        state = unit_state(key, runner, timeout=max(1, deadline - time.monotonic()))
+        if state in DEAD_STATES:
+            try:
+                with unit_lock(key):
+                    if _finish_pause(key, holder):
+                        stamp = dict(pending, confirmed_at=int(clock()))
+                        projlib.write_state(hold_path(key), stamp)
+                        return {"ok": True, "problems": [], "paused": stamp, "confirmed": True, "stopped": stopped}
+                    problem = "%s stopped but its run lease could not be released: retry the pause" % key
+            except UnitLockBusy as busy:
+                problem = str(busy)
+            return {"ok": True, "problems": [problem], "paused": pending, "confirmed": False, "stopped": stopped}
+        if state in LIVE_STATES and not stop_attempted:
+            stop_attempted = True
+            rc, _out, _err = runner(["systemctl", "stop", unit_name(key)], timeout=max(1, deadline - time.monotonic()))
+            stopped = rc == 0
+        sleep(max(0, min(poll, deadline - time.monotonic())))
+    problem = ("%s stop could not be verified: retry the pause" if state == "unknown"
+               else "%s is still stopping: retry the pause once it is a dead unit") % key
+    return {"ok": True, "problems": [problem], "paused": pending, "confirmed": False, "stopped": stopped}
 
 
 def resume(key, holder, runner=projlib.run, reg=None):
@@ -487,18 +523,23 @@ def resume(key, holder, runner=projlib.run, reg=None):
         return {"ok": False, "problems": ["%s is not an rclone unit" % key], "paused": None}
     holder = str(holder or "").strip()
     try:
-        with unit_lock(key):
+        with unit_lock(key, pause_operation=True), unit_lock(key):
             held = hold(key)
             if not held.get("by"):
                 return {"ok": False, "problems": ["%s is not paused" % key], "paused": None}
             if held["by"] != holder:
                 return {"ok": False, "problems": ["%s is paused by %s: only that holder lifts it" % (key, held["by"])], "paused": held}
-            if unit_state(key, runner) not in ("inactive", "failed"):
+            state = unit_state(key, runner)
+            if state == "unknown":
+                return {"ok": False, "problems": ["%s stop could not be verified: retry resume" % key], "paused": held}
+            if state not in DEAD_STATES:
                 return {"ok": False, "problems": ["%s is still stopping: resume once it is a dead unit" % key], "paused": held}
+            if not _finish_pause(key, holder):
+                return {"ok": False, "problems": ["%s stopped but its run lease could not be released" % key], "paused": held}
             try:
                 os.remove(projlib.state_path(hold_path(key)))
-            except OSError:
-                pass
+            except OSError as error:
+                return {"ok": False, "problems": ["%s could not lift the hold: %s" % (key, error)], "paused": held}
     except UnitLockBusy as busy:
         return {"ok": False, "problems": [str(busy)], "paused": hold(key)}
     return {"ok": True, "problems": [], "paused": None}
@@ -530,38 +571,43 @@ def resolve(key, choice, runner=projlib.run, now=None):
     if choice not in ("keep-server", "keep-far", "keep-both"):
         return {"ok": False, "problems": ["keep-server, keep-far or keep-both"]}
     root = rigconf.app_host_projects_root()
+    run = str(os.getpid())
     try:
-        with unit_lock(key):                                                   # the answer moves the unit's files: it is a commit, under the unit's lock
+        with unit_lock(key):
             held_hold = hold(key)
             if held_hold.get("by"):
                 return {"ok": False, "problems": ["%s is paused by %s: lift the pause first" % (key, pause_holder(held_hold))]}
             if active(key, runner):
                 return {"ok": False, "problems": ["%s runs now: answer after the run" % key]}
-            held = projectsource.lease_take(root, key, "rig-projsync-resolve", str(os.getpid()), 10, now)
+            held = projectsource.lease_take(root, key, "rig-projsync-resolve", run, 10, now)
+            if held:
+                return {"ok": False, "problems": ["the unit is held: %s" % held]}
+            try:
+                return _resolve_locked(root, key, choice, now)
+            finally:
+                projectsource.lease_drop(root, key, run)
     except UnitLockBusy as busy:
         return {"ok": False, "problems": [str(busy)]}
-    if held:
-        return {"ok": False, "problems": ["the unit is held: %s" % held]}
+
+
+def _resolve_locked(root, key, choice, now):
     local, stamp = os.path.join(root, key), datetime.datetime.fromtimestamp(now).strftime("%Y-%m-%d-resolved-%H%M")
     keep = os.path.join(root, ".rig-sync-backup", key, stamp)
     done = []
-    try:
-        for rel in conflicts(local):
-            path, base = os.path.join(local, rel), os.path.join(local, CONFLICT.sub("", rel, count=1))
-            if choice == "keep-both":
-                stem, ext = os.path.splitext(base)
-                both = "%s.far-%s%s" % (stem, datetime.datetime.fromtimestamp(now).strftime("%Y%m%d-%H%M"), ext)
-                fs.move(path, os.path.dirname(both), os.path.basename(both))
-            else:
-                loser = path if choice == "keep-server" else base
-                if os.path.exists(loser):
-                    os.makedirs(os.path.dirname(os.path.join(keep, rel)), exist_ok=True)
-                    shutil.move(loser, os.path.join(keep, os.path.relpath(loser, local)))
-                if choice == "keep-far":
-                    fs.move(path, os.path.dirname(base), os.path.basename(base))
-            done.append(rel)
-    finally:
-        projectsource.lease_drop(root, key, str(os.getpid()))
+    for rel in conflicts(local):
+        path, base = os.path.join(local, rel), os.path.join(local, CONFLICT.sub("", rel, count=1))
+        if choice == "keep-both":
+            stem, ext = os.path.splitext(base)
+            both = "%s.far-%s%s" % (stem, datetime.datetime.fromtimestamp(now).strftime("%Y%m%d-%H%M"), ext)
+            fs.move(path, os.path.dirname(both), os.path.basename(both))
+        else:
+            loser = path if choice == "keep-server" else base
+            if os.path.exists(loser):
+                os.makedirs(os.path.dirname(os.path.join(keep, rel)), exist_ok=True)
+                shutil.move(loser, os.path.join(keep, os.path.relpath(loser, local)))
+            if choice == "keep-far":
+                fs.move(path, os.path.dirname(base), os.path.basename(base))
+        done.append(rel)
     save(key, {"conflicts": conflicts(local), "resolved": {"at": int(now), "choice": choice, "files": len(done)}})
     return {"ok": True, "problems": [], "resolved": done}
 

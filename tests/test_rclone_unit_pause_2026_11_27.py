@@ -15,6 +15,7 @@ import json
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -236,6 +237,57 @@ def test_stopping_is_told_apart_from_stopped(pjobs):
     assert mod.resume("shop", "guard-1", runner=fast)["ok"] is True and mod.hold("shop") == {}
 
 
+@pytest.mark.parametrize("reply", [
+    (124, "", "timed out after 120 s"),
+    (1, "", "Failed to connect to bus"),
+    (4, "unknown", ""),
+    (4, "", ""),
+])
+def test_an_unverified_stop_keeps_the_lease_and_hold_until_retry(pjobs, reply):
+    mod, root = pjobs
+    unit = mod.unit_name("shop")
+    assert ps.lease_take(str(root), "shop", "rig-projsync", "r-1", 30) == ""
+    mod.save("shop", {"state": "running", "run": "r-1"})
+    system = SlowStop(unit, 10 ** 9)
+
+    def disconnected_after_stop(argv, **kw):
+        if argv == ["systemctl", "is-active", unit] and system.stops():
+            return reply
+        if argv[:2] == ["systemctl", "show"]:
+            return 1, "", "Failed to connect to bus"
+        return system(argv, **kw)
+
+    answer = mod.pause("shop", "guard-1", runner=disconnected_after_stop, wait=3, poll=1, sleep=lambda _: None)
+    assert answer["ok"] and answer["stopped"] and not answer["confirmed"]
+    assert "confirmed_at" not in mod.hold("shop")
+    assert ps.lease_read(str(root), "shop")["run"] == "r-1"
+    assert mod.record("shop")["state"] == "running"
+    assert not mod.resume("shop", "guard-1", runner=disconnected_after_stop)["ok"]
+    assert not mod.start("shop", "run", runner=system)["ok"]
+
+    system.dead_after = 0
+    assert mod.pause("shop", "guard-1", runner=system)["confirmed"]
+    assert ps.lease_read(str(root), "shop") == {}
+    assert mod.record("shop")["state"] == "failed"
+    assert mod.resume("shop", "guard-1", runner=system)["ok"]
+
+
+def test_systemd_can_verify_a_collected_transient_unit_is_absent(pjobs):
+    mod, _root = pjobs
+    unit = mod.unit_name("shop")
+
+    def absent(argv, **_kw):
+        assert argv[-1] == unit
+        if argv[:2] == ["systemctl", "is-active"]:
+            return 4, "unknown", ""
+        assert argv[:2] == ["systemctl", "show"]
+        return 0, "LoadState=not-found\nActiveState=inactive\n", ""
+
+    answer = mod.pause("shop", "guard-1", runner=absent, wait=0, sleep=lambda _: None)
+    assert answer["confirmed"] and not answer["stopped"]
+    assert mod.resume("shop", "guard-1", runner=absent)["ok"]
+
+
 def test_a_waking_unit_is_answered_by_the_retry(pjobs):
     """A unit that is still waking at the bound leaves the hold unconfirmed (it stays on: no start passes), and a retry of the pause -
     which stops at its first seeing of the unit live - confirms it. The wake here is a stop that did not take: the unit answers dead
@@ -288,6 +340,102 @@ def test_a_run_waking_meets_the_hold_before_any_change(pjobs):
     held = mod.execute("shop", "run", runner=no_rclone, now=500.0)
     assert held["state"] == "idle" and held["waited"].startswith("paused (guard-1)")
     assert ps.lease_read(str(root), "shop") == {}                                                 # the waking run gave its slot back
+    assert not os.path.exists(mod.WORK), "a refused run must not prepare its filters or work directories"
+
+
+def test_pause_cannot_stop_a_waking_unit_before_its_lease_can_be_cleaned_up(pjobs, monkeypatch):
+    mod, root = pjobs
+    system = UnitSystem(mod.unit_name("shop"), "activating")
+    lease_linked, publish_run = threading.Event(), threading.Event()
+    running, finish_run = threading.Event(), threading.Event()
+    link = os.link
+
+    def link_lease(src, dst, *args, **kwargs):
+        link(src, dst, *args, **kwargs)
+        if os.path.basename(dst) == "shop.json" and os.path.basename(os.path.dirname(dst)) == ps.LEASES:
+            lease_linked.set()
+            assert publish_run.wait(10)
+
+    def run_rclone(argv, **kwargs):
+        running.set()
+        assert finish_run.wait(10)
+        return _rclone_ok(argv, **kwargs)
+
+    monkeypatch.setattr(os, "link", link_lease)
+    monkeypatch.setattr(mod, "LOCK_WAIT", 0)
+    with ThreadPoolExecutor() as workers:
+        result = workers.submit(mod.execute, "shop", "run", runner=run_rclone)
+        try:
+            assert lease_linked.wait(10)
+            assert ps.lease_read(str(root), "shop")["holder"] == "rig-projsync"
+            answer = mod.pause("shop", "guard-1", runner=system, sleep=lambda _: None)
+            assert not answer["confirmed"] and not system.stops()
+            publish_run.set()
+            assert running.wait(10)
+            answer = mod.pause("shop", "guard-1", runner=system, sleep=lambda _: None)
+            assert answer["confirmed"] and answer["stopped"]
+            assert ps.lease_read(str(root), "shop") == {}, "pause must release the stopped run's lease"
+        finally:
+            publish_run.set()
+            finish_run.set()
+        result.result(timeout=10)
+
+
+def test_pause_cannot_confirm_while_conflict_resolution_is_moving_files(pjobs, monkeypatch):
+    mod, root = pjobs
+    system = UnitSystem(mod.unit_name("shop"))
+    conflict = root / "shop" / "note.conflict1.txt"
+    conflict.write_text("far contents")
+    move_started, finish_move = threading.Event(), threading.Event()
+    move = mod.fs.move
+
+    def move_file(*args, **kwargs):
+        move_started.set()
+        assert finish_move.wait(10)
+        return move(*args, **kwargs)
+
+    monkeypatch.setattr(mod.fs, "move", move_file)
+    monkeypatch.setattr(mod, "LOCK_WAIT", 0)
+    with ThreadPoolExecutor() as workers:
+        result = workers.submit(mod.resolve, "shop", "keep-both", runner=system)
+        try:
+            assert move_started.wait(10)
+            answer = mod.pause("shop", "guard-1", runner=system)
+            assert not answer["confirmed"] and not mod.hold("shop")
+            assert conflict.is_file()
+            assert ps.lease_read(str(root), "shop")["holder"] == "rig-projsync-resolve"
+        finally:
+            finish_move.set()
+        assert result.result(timeout=10)["resolved"] == ["note.conflict1.txt"]
+    assert list((root / "shop").glob("note.far-*.txt"))[0].read_text() == "far contents"
+    assert not conflict.exists() and ps.lease_read(str(root), "shop") == {}
+    assert mod.pause("shop", "guard-1", runner=system)["confirmed"]
+
+
+def test_resume_cannot_lift_a_hold_while_its_stop_command_is_in_flight(pjobs, monkeypatch):
+    mod, _root = pjobs
+    unit = mod.unit_name("shop")
+    system = UnitSystem(unit, "active")
+    stop_started, finish_stop = threading.Event(), threading.Event()
+
+    def stop_in_flight(argv, **kwargs):
+        if argv == ["systemctl", "stop", unit]:
+            stop_started.set()
+            assert finish_stop.wait(10)
+        return system(argv, **kwargs)
+
+    monkeypatch.setattr(mod, "LOCK_WAIT", 0)
+    with ThreadPoolExecutor() as workers:
+        result = workers.submit(mod.pause, "shop", "guard-1", runner=stop_in_flight, sleep=lambda _: None)
+        try:
+            assert stop_started.wait(10)
+            system.state = "inactive"
+            assert not mod.resume("shop", "guard-1", runner=system)["ok"]
+            assert not mod.start("shop", "run", runner=system)["ok"]
+        finally:
+            finish_stop.set()
+        assert result.result(timeout=10)["confirmed"]
+    assert mod.resume("shop", "guard-1", runner=system)["ok"]
 
 
 def test_the_tick_keeps_a_held_unit_and_starts_nothing(pjobs):
