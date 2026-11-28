@@ -313,13 +313,17 @@ def test_the_picked_task_is_held_when_its_test_is_green_on_base_and_the_next_one
     assert ad.pick_after_split([first, second], state, True) == second, "the cache holds it again without a run"
 
 
-def test_review_server_dispatch_refuses_a_check_it_cannot_measure_before_any_room(review_server, tmp_path):
+def test_review_server_dispatch_refuses_a_check_it_cannot_measure_before_any_room(review_server, tmp_path, monkeypatch):
     rs = review_server
+    import rigcore.panel.dispatching as D
     root = tmp_path / "projects" / "components" / "pie-js"
     _component(root, vitest=False)
     _write(root, "docs/TASKS/s1.md", _task(VITEST_CHECK, ["packages/core/src/__tests__/assets.test.ts"]))
     rs.lane_pause = lambda: None
     rs.dash_tasks = lambda: {COMPONENT: {"open": [{"id": "s1", "boxes": 0, "todo": 0}]}}
+    # The base pin gate's store read (the settings store these tests never create reads UNREADABLE - a refusal):
+    # confirmed unpinned, the legacy base resolution these tests have always meant.
+    monkeypatch.setattr(D._basepinstore, "read_pin", lambda project: (D._basepinstore.UNPINNED, {"project": project, "revision": 0}))
     answer, status = rs.dispatch_task("s1", COMPONENT)
     assert status == 409 and answer["hold"] == "check_runner_absent" and "(runner_absent)" in answer["error"]
     _component(root, vitest=True)                                       # now it can be measured: the refusal is gone

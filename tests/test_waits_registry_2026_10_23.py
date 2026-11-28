@@ -367,6 +367,7 @@ ALLOWED = (
     ("app-host-scripts/packdemand.py", "plumbing", "keep", "DEFAULT_TYPICAL_S JOB_START_GRACE_S NEEDED_FRESH_S ROSTER_MAX_AGE_S WARM_LIMIT_S WARM_RETRY_MAX_S WARM_RETRY_S"),
     ("rigcore/dispatcher/warmup.py", "plumbing", "keep", "NEED_TIMEOUT_S"),     # the bound of the one ssh call of a pass's report; decides no work
     ("app-host-scripts/projbackup.py", "plumbing", "keep", "KEEP_DAYS"),
+    ("app-host-scripts/projbranch.py", "plumbing", "keep", "GIT_TIMEOUT_S PASS_BUDGET_S"),   # the observer's one-call and whole-pass bounds (design 2026-11-27)
     ("app-host-scripts/projjobs.py", "plumbing", "keep", "BACKUP_DAYS DEFAULT_TIMEOUT_MIN"),
     ("app-host-scripts/rig-apphost-gc", "plumbing", "keep", "DEFAULT_DEBRIS_DAYS DEFAULT_DEEP_DAYS DEFAULT_IMAGE_AGE_DAYS DISK_GC_DEEP_DAYS DISK_GC_IMAGE_MIN_AGE_DAYS"),
     ("app-host-scripts/rig-projects", "plumbing", "keep", "ROLLOUT_WAIT_S"),

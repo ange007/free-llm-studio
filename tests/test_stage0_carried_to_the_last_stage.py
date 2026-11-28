@@ -392,8 +392,9 @@ def test_a_from_scratch_reset_with_no_known_stage_0_head_is_refused_and_changes_
     assert _git(root, "tag", "-l", "attempt/*").strip() == "", "refused before the old head was tagged"
 
 
-def test_a_last_stage_without_a_known_stage_0_head_is_refused_before_any_room_exists(review_server, tmp_path):
+def test_a_last_stage_without_a_known_stage_0_head_is_refused_before_any_room_exists(review_server, tmp_path, monkeypatch):
     """Finding 5: the dispatcher cannot loop on it - no room is made, and nothing is dropped."""
+    import rigcore.panel.dispatching as D
     rs = review_server
     _split_project(rs, tmp_path)
     _stage_0_row(rs, True, "d" * 40)
@@ -404,6 +405,9 @@ def test_a_last_stage_without_a_known_stage_0_head_is_refused_before_any_room_ex
     rs._onbase = None
     rs.dash_tasks = lambda: {"demo-proj": {"open": [{"id": S3, "boxes": 0, "todo": 0}]}}
     rs.drop_unguarded_room = lambda *a, **k: made.append(a) or ""
+    # The base pin gate's store read (the settings store these tests never create reads UNREADABLE - a refusal):
+    # confirmed unpinned, the legacy base resolution these tests have always meant.
+    monkeypatch.setattr(D._basepinstore, "read_pin", lambda project: (D._basepinstore.UNPINNED, {"project": project, "revision": 0}))
     answer, status = rs.dispatch_task(S3, "demo-proj")
     assert status == 409 and "waits for a new stage 0" in answer["error"] and made == []
 

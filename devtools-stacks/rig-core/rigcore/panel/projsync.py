@@ -19,8 +19,26 @@ V2 (s9-s10). An rclone unit for a listed project that is not on MEGAcmd (`rclone
 secret opt-ins; one rule with the verb, `projectsource.rclone_problems`), its Sync tab (run, dry run, resync, stop; the last run and its
 conflicts), the conflict cards of the inbox (`sync_inbox_cards`: keep the server's copy, the far side's, or both), and the Storages page's
 requests (`rigcore.panel.storages`). WebDAV is part of the Access section: same switch, account and password as SFTP.
+
+PROJECT BASE HEALTH (design 2026-11-27). The page's OPTIONAL `projects_health` (per registered project): the CONFIGURED base branch
+(the branch policy's pin, through its own store, `basepinstore`) and the OBSERVED server checkout and each sync backend's state,
+from the app host's status - displayed only: no base is edited and no pause or resume is issued, no per-project fanout on a GET, a
+stopped pair is reported as the host reports it and read as no pause, and an absent reading shows `unavailable` / `unknown`,
+never healthy and never paused.
+
+THE MONITOR HALF OF THE GUARD (design 2026-11-27, "Pause only the affected project"). Each `projects_health` row also carries
+`guard`: the pure monitor decision of `rigcore.panel.syncguard` over the app host's periodic observation of THIS copy of the
+status and the project's exact pin, in `monitor` mode - the rollout's initial state, and the only state this page ever sends:
+a confirmed mismatch reads `would_pause` on every backend it could pause and proposes nothing (the pause itself, and its
+ownership, are the host's guard's report, with the acknowledgment that identifies the very pair). A strict mismatch is never
+fabricated from a legacy branch-only sample: a row the host did not type against a pin (no reason of the probe's vocabulary,
+no project of its own, no policy revision) is no typed observation - the decision classifies it `malformed` and claims nothing.
+The pin the observation is read against travels to the app host as a member of the door (`base_pins`: the pinned records of the
+registered projects, a fresh read - a damaged store sends nothing, and a missing projection is never read as an absent pin);
+the host's sampler probes against that copy on its own timer, never on a GET.
 """
 import json
+import math
 import os
 import re
 import shlex
@@ -28,10 +46,13 @@ import subprocess
 import threading
 import time
 
+import rigcore.common.basepinstore as _basepins   # the owner of a project's pinned base branch (design 2026-11-27, the sibling workstream)
 import rigcore.common.config as _config
+import rigcore.common.filestore as _filestore
 import rigcore.common.i18n as _i18n
 import rigcore.common.projectsource as _ps
 import rigcore.common.settings as _settings
+import rigcore.panel.syncguard as _syncguard     # the pure monitor/enforce decision (design 2026-11-27); this page asks it in `monitor` mode only
 from rigcore import _legacy_panel
 
 KEY_NAME = "rig-projects-key"
@@ -79,13 +100,41 @@ def listed_projects(known=None, reg=None):
 
 
 def host_members(reg=None, lines=None, known=None):
-    """What every call to the app host carries: the registry, the global list and the listed projects."""
+    """What every call to the app host carries: the registry, the global list, the listed projects and the pinned base branches."""
     import rigcore.common.clock as _clock                      # noqa: PLC0415 - the owner's zone: a daily HH:MM schedule is his
     reg = reg or sync_registry()
     _ps.STORE = _settings.STORE
     out = _ps.copy_members(reg, lines if lines is not None else _ps.global_lines())
     out["listed"] = listed_projects(known, reg)
     out["zone"] = _clock.zone_name()
+    out["base_pins"] = _base_pins_member(reg)
+    return out
+
+
+def _base_pins_member(reg):
+    """The member of the pinned base branches the door carries to the app host (`base_pins`): the panel's own policy
+    records, a FRESH read of the store - the last-good cache is not asked: a damaged store sends nothing, and the host
+    then observes without a pin (the page's own fresh read is the word for the policy, and a missing projection is never
+    read as an absent pin). Only the registered projects' PINNED records, in the store's exact shape (a non-empty branch,
+    an integer revision 1 or more): an unpinned project sends no record, an unusable one none either - the host's branch
+    observer probes against what it is given and nothing guessed."""
+    try:
+        store, status = _filestore.read_status(_settings._path(), {}, dict)
+    except (OSError, ValueError):
+        return {}
+    if status != "ok":
+        return {}
+    held = store.get(_settings.BASE_PINS)
+    if not isinstance(held, dict):
+        return {}
+    out = {}
+    for name in sorted(reg.get("projects") or {}):
+        record = held.get(name)
+        if (isinstance(record, dict) and set(record) == {"branch", "revision"}
+                and isinstance(record.get("branch"), str) and record["branch"]
+                and isinstance(record.get("revision"), int) and not isinstance(record["revision"], bool)
+                and record["revision"] >= 1):
+            out[name] = {"branch": record["branch"], "revision": record["revision"]}
     return out
 
 
@@ -142,15 +191,18 @@ def _host_answer(got, why, extra=None):
 
 
 def host_status(fresh=False):
-    """(the app host's `status`, why) - kept STATUS_TTL seconds."""
+    """(the app host's `status`, why, the moment THAT copy was read) - kept STATUS_TTL seconds. The stamp is the one
+    of the very copy returned, read or written under the lock: a caller that shows an observation time shows it for this
+    payload, never for a newer entry that landed behind it."""
     with _LOCK:
         hit = _CACHE.get("status")
         if hit and not fresh and time.time() - hit[0] < STATUS_TTL:
-            return hit[1], hit[2]
+            return hit[1], hit[2], hit[0]
     got, why = host_call(["status"])
+    stamp = time.time()
     with _LOCK:
-        _CACHE["status"] = (time.time(), got, why)
-    return got, why
+        _CACHE["status"] = (stamp, got, why)
+    return got, why, stamp
 
 
 # ---------------------------------------------------------------------------------------------------- the page
@@ -170,14 +222,181 @@ def _unit_row(key, unit, host_units, jobs=None):
     return row
 
 
+# ---------------------------------------------------------------------------------------------------- project base branch and sync health (read-only)
+#
+# The OPTIONAL `projects_health` of the page (design 2026-11-27, project base branch and sync health): what the
+# Git automation has CONFIGURED for a project (its pinned base branch, through the policy's own store) and what
+# the app host OBSERVED (a verified server checkout, each sync backend's state), kept apart. The page only
+# displays: it edits no base and issues no pause or resume (those belong to the policy and sync-guard owners).
+# Nothing here asks the door for anything the page has not already asked for (no per-project fanout on a GET),
+# and nothing is shown that was not observed: an absent reading is `unavailable` / `unknown`, never healthy,
+# never paused. A pair the host reports Stopped is a stopped pair (its own row says so); this page reads no
+# pause out of it, and out of no other unbound token, until the guard reports it through its own typed verb.
+
+
+def _pin_read(project):
+    """(state, value) of the project's pin, one FRESH read of the policy's own store (`basepinstore`, the other
+    workstream of the same design): the store's three-way, and nothing guessed - PINNED with the pin's dict,
+    UNPINNED with its receipt, UNREADABLE with None. A name that cannot key a record, and a store that cannot
+    be read, fail closed as `unreadable`: no state is claimed, and it is no crash of the page."""
+    try:
+        return _basepins.read_pin(project)
+    except (ValueError, OSError, AttributeError):
+        return _basepins.UNREADABLE, None
+
+
+def _guard_verdict(project, reg, got, pin_value, now, fresh_after, clock_skew):
+    """The guard's MONITOR-ONLY verdict of the project's sync (design 2026-11-27, "Pause only the affected
+    project" - the monitor half of the report; the pause itself, and its ownership, are the host's guard's):
+    the pure decision of `rigcore.panel.syncguard` over the app host's periodic observation of THIS copy of
+    the status (no probe of its own - a GET of the page runs no git, and the row it reads is the very one
+    `got` carries) and the project's EXACT pin the policy's store holds (`pin_value`, the store's own
+    three-way answer of `_pin_read`), in `monitor` mode - the rollout's initial state, and the only state this
+    page ever sends: a confirmed mismatch reads `would_pause` on every backend it could pause and proposes
+    nothing, and no token but the exact `enforce` - which nothing here ever names - may. A strict mismatch is
+    never fabricated from a legacy branch-only sample: a row the host did not type against a pin (no reason of
+    the probe's vocabulary, no project of its own, no policy revision) is no typed observation - the decision
+    classifies it `malformed` and claims nothing. The verdict carries the decision's own words (its `why`, its
+    placement of the observation, its per-backend report) and nothing the page could not have asked for."""
+    row = None
+    if isinstance(got, dict) and isinstance(got.get("branch"), dict):
+        row = got["branch"].get(project)
+    out = _syncguard.decide_sync_pause(project, row, pin_value, reg, mode="monitor", now=now, fresh_after=fresh_after,
+                            clock_skew=clock_skew)
+    return {"why": out["why"], "confirmed_mismatch": bool(out["confirmed_mismatch"]),
+            "observation": {"state": out["observation"]["state"], "reason": out["observation"]["reason"],
+                            "branch": out["observation"]["branch"], "at": out["observation"]["at"],
+                            "revision": out["observation"]["revision"]},
+            "backends": list(out["backends"])}
+
+
+def _branch_observed(got, project, now, skew):
+    """(branch, at) of a VERIFIED server checkout of `project` from the app host's status, when it carries one
+    (`branch`: {project: {branch, at}}) - else (None, None). The page shows the host's own observation and
+    nothing guessed: a status without the field, or with a row the panel cannot place (not a number, not
+    finite, or more than `skew` ahead of the panel's clock) is no observation, not an error."""
+    if not isinstance(got, dict) or not isinstance(got.get("branch"), dict):
+        return None, None
+    row = got["branch"].get(project)
+    if not isinstance(row, dict):
+        return None, None
+    branch, at = row.get("branch"), row.get("at")
+    if not isinstance(branch, str) or not branch or not isinstance(at, (int, float)) or isinstance(at, bool):
+        return None, None
+    at = float(at)
+    if not math.isfinite(at) or at - now > skew:           # a time the panel cannot place is no observation
+        return None, None
+    return branch, at
+
+
+def _megacmd_backend(held, stamp):
+    """The unit's MEGAcmd pair as the host reported it: a pair the host reports an error on is `failed` - and
+    only that, since the MEGAcmd spelling of no error is the string `NO`, which the host maps to "" and this
+    reader does not take for an error either; everything else, a stopped pair included, stays `unknown` (the
+    page reads no pause out of a stopped pair and no freshness out of a running one)."""
+    if isinstance(held, dict):
+        pair = held.get("pair")
+        if isinstance(pair, dict) and str(pair.get("error") or "") not in ("", "NO"):
+            return "failed", stamp
+    return "unknown", stamp
+
+
+def _rclone_backend(key, jobs, stamp, now, skew):
+    """The unit's rclone job as the host recorded it: a job the host finished `failed` is `failed`, observed at
+    the job's own `finished` (the time the host recorded it, never the page's - and only a time the panel can
+    place, else the fetch's); anything else - idle, ok, a dry run - is `unknown` (no pause is claimed, no
+    freshness either)."""
+    if not isinstance(jobs, dict):
+        return "unknown", stamp
+    job = jobs.get(key)
+    if not isinstance(job, dict):
+        return "unknown", stamp
+    if job.get("state") == "failed":
+        at = job.get("finished")
+        if isinstance(at, (int, float)) and not isinstance(at, bool):
+            at = float(at)
+            if math.isfinite(at) and at - now <= skew:
+                return "failed", at
+        return "failed", stamp
+    return "unknown", stamp
+
+
+def _projects_health(reg, got, stamp, stale_after=600.0, clock_skew=300.0, now=None):
+    """`projects_health`: the page's OPTIONAL health mapping, keyed by the registered project - the configured
+    base and the observed checkout apart, each sync backend of the project (its own unit, and the container unit
+    it sits in) with the state the app host observed and when, and the PC `unknown`: no fresh client report is
+    in the panel's data, and a page must never read the PC as paused or running. `stamp` is the moment THIS copy
+    of the status was read, bound to the payload by `host_status`; when the host did not answer nothing was
+    observed and no time is claimed. `stale_after` bounds how old a verified observation may read before it
+    says `stale` - the page's display rule, not a gate: enforcement rechecks fresh. `clock_skew` is the most a
+    host's clock may run ahead of the panel's before a time it reports stops being placeable.
+
+    Each row also carries `guard` (design 2026-11-27, "Pause only the affected project" - the MONITOR half of the
+    report): the pure decision of `rigcore.panel.syncguard` over the app host's periodic observation of THIS very
+    copy of the status (the same row `observed_branch` reads - a GET of the page runs no git) and the project's
+    exact pin of the one fresh read above, in `monitor` mode, the rollout's initial state and the only state this
+    page ever sends: a confirmed mismatch reads `would_pause` on every backend it could pause and proposes
+    nothing. The verdict's freshness and placement are the row's own bounds (`stale_after` as `fresh_after`,
+    `clock_skew` as the placement bound), so the page never shows a reading the verdict would act on, and a
+    legacy branch-only sample is never read as a mismatch: a row the host did not type against a pin is the
+    verdict's `malformed-observation`, and it claims nothing."""
+    now = time.time() if now is None else now
+    stamp = stamp if got is not None else None            # no copy of the status: nothing was observed
+    units = (got or {}).get("units") or {}
+    if not isinstance(units, dict):
+        units = {}
+    jobs = (got or {}).get("jobs") or {}
+    if not isinstance(jobs, dict):
+        jobs = {}
+    out = {}
+    for name in sorted(reg["projects"]):
+        keys = []
+        unit_key = str((reg["projects"].get(name) or {}).get("unit") or "")
+        if unit_key in reg["units"]:
+            keys.append(unit_key)
+        top = name.split("/", 1)[0]
+        if "/" in name and top in reg["units"] and top not in keys:
+            keys.append(top)                               # the container's unit carries this project's files
+        backends = []
+        for key in keys:
+            kind = str((reg["units"][key] or {}).get("kind") or "none")
+            if kind == "none":
+                continue
+            if kind == "megacmd" and key in _ps.CONTAINERS:
+                state, at = "unsupported", stamp           # the pair covers the container's projects, not this one: it cannot be paused in isolation
+            elif kind == "megacmd":
+                state, at = _megacmd_backend(units.get(key), stamp)
+            elif kind == "rclone":
+                state, at = _rclone_backend(key, jobs, stamp, now, clock_skew)
+            else:
+                state, at = "unknown", stamp
+            backends.append({"kind": kind, "state": state, "observed_at": at})
+        pin_state, pin_value = _pin_read(name)            # one fresh read: the displayed pin and the pin the guard is read against, the same one
+        configured = str(pin_value["branch"]) if pin_state == _basepins.PINNED else None
+        observed, at = _branch_observed(got, name, now, clock_skew)
+        if pin_state == "unpinned":
+            branch_state = "not_configured"
+        elif pin_state != "pinned" or observed is None:
+            branch_state = "unavailable"                   # a pin with no verified checkout, or a store it cannot trust
+        elif now - at > stale_after:
+            branch_state = "stale"
+        else:
+            branch_state = "match" if observed == configured else "mismatch"
+        out[name] = {"configured_branch": configured, "observed_branch": observed, "branch_state": branch_state,
+                     "observed_at": at, "pc_state": "unknown", "backends": backends,
+                     "guard": _guard_verdict(name, reg, got, pin_value, now, stale_after, clock_skew)}
+    return out
+
+
 def sync_page(secure=False):
     """`GET /api/sync`: everything the page draws. The app host's part is `host` (None with `host_error` when it did not answer)."""
     reg = sync_registry()
-    got, why = host_status()
+    got, why, stamp = host_status()                                   # the stamp of the very copy served: an observation shown is dated
     units = [_unit_row(key, unit, (got or {}).get("units"), (got or {}).get("jobs")) for key, unit in sorted(reg["units"].items())]
     lines = _ps.global_lines()
     base = _ps.default_lines()
-    return {"ok": True, "units": units, "projects": reg["projects"], "listed": listed_projects(None, reg),
+    return {"ok": True, "units": units, "projects": reg["projects"], "projects_health": _projects_health(reg, got, stamp),
+            "listed": listed_projects(None, reg),
             "ignore": {"lines": lines, "custom": lines != base, "refused": _ps.parse_list(lines, includes=False)[1],
                        "added": [l for l in lines if l.strip() and l not in base], "removed": [l for l in base if l.strip() and l not in lines]},
             "host": got, "host_error": _i18n.t("panel.sync." + why) if why else "", "app_host": sync_app_host(),
@@ -347,7 +566,7 @@ def _rclone_set(reg, key, data):
     if "secrets_sync" in data:
         unit["secrets_sync"] = [s for s in data.get("secrets_sync") or [] if s in _ps.SYNC_SECRET_SHAPES]
     problems = _ps.rclone_problems(key, unit, _config.kit_dir(), {k: u for k, u in reg["units"].items() if k != key})
-    got, _why = host_status()
+    got, _why, _stamp = host_status()
     storage = ((got or {}).get("storages") or {}).get(unit.get("remote", "")) or {}
     if not problems and unit.get("mode") == "bisync" and not storage.get("bisync_ok"):
         return _sync_refusal("no_bisync", name=unit.get("remote", ""))
@@ -367,7 +586,7 @@ def sync_inbox_cards(now=None):
     reg = sync_registry()
     if not any(u.get("kind") == "rclone" and u.get("mode") == "bisync" for u in reg["units"].values()):
         return []
-    got, _why = host_status()
+    got, _why, _stamp = host_status()
     now = time.time() if now is None else now
     out = []
     for key, job in sorted(((got or {}).get("jobs") or {}).items()):

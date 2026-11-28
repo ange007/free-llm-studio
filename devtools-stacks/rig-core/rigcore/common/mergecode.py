@@ -13,6 +13,10 @@ language: a rig whose language is English acts exactly as a Ukrainian one does. 
 * `DIRTY`, `OVERLAP` the owner's uncommitted work stands in the way; `CONFLICT` the merge conflicts; `NOT_MERGED` anything else that
   stopped it (the detail says what); `PATCH_FAILED` a resolver's patch did not apply; `TREE_BUSY` a project sync holds the tree's lease (nothing was
   touched: the next pass tries again, `rigcore.common.treelease`).
+* `PIN_REFUSED` the base pin policy refused (design 2026-11-27): a pinned project's base could not be confirmed when the
+  operation started (the store, the branch, the ref or the policy revision), or it would land on a branch the pin does not
+  confirm, or the policy moved before the base advance (`basepingate`; the detail says which). Nothing was written, and a
+  retry answers the same refusal until the policy or the checkout stands.
 
 Stdlib only; `result_words` imports the catalogue when it is asked for one.
 """
@@ -32,8 +36,9 @@ CONFLICT = "conflict"
 NOT_MERGED = "not_merged"
 PATCH_FAILED = "patch_failed"
 TREE_BUSY = "tree_busy"
+PIN_REFUSED = "pin_refused"
 
-CODES = (MERGED, ALREADY, MISSING, NO_GREEN, NO_TASK, NO_STATE, DIRTY, OVERLAP, CONFLICT, NOT_MERGED, PATCH_FAILED, TREE_BUSY)
+CODES = (MERGED, ALREADY, MISSING, NO_GREEN, NO_TASK, NO_STATE, DIRTY, OVERLAP, CONFLICT, NOT_MERGED, PATCH_FAILED, TREE_BUSY, PIN_REFUSED)
 LANDED = (MERGED, ALREADY)           # the work is in the base: nothing is left for the owner to do about the branch
 
 
@@ -128,4 +133,4 @@ def result_words(code):
 __all__ = ["GATE_OK", "NEEDS_REVIEW", "REVIEW_STALE", "WEAK_APPROVAL", "RED", "NO_RUN", "UNMEASURED", "BLOCKED", "OTHER", "CONSUMER", "OUTSIDE",
            "OWNER_TREE", "GATE_CODES", "REVIEW_DUE", "GATE_INPUTS", "OWNER_DECIDES", "GateWhy", "gate_code", "inputs_key", "published_stale",
            "CODES", "LANDED","MERGED", "ALREADY", "MISSING", "NO_GREEN", "NO_TASK", "NO_STATE", "DIRTY", "OVERLAP", "CONFLICT",
-           "NOT_MERGED", "PATCH_FAILED", "TREE_BUSY", "landed", "result_words"]
+           "NOT_MERGED", "PATCH_FAILED", "TREE_BUSY", "PIN_REFUSED", "landed", "result_words"]

@@ -4,8 +4,9 @@ The Telegram door cannot write anything itself: the bridge has no access to `/wo
 asks a room to create the folder with the minimal structure (`layout`: README.md and .gitignore). It shares the name rule (`NAME_RE`,
 `valid_name`) and the promise of what the folder holds. The panel door runs on the host that owns the projects root, so it can do the whole
 job: `plan` says what would be made (nothing is written), `create` makes it - the folder directly under the projects root, the files, a git
-repository and a first commit (a room needs a commit to cut its worktree from). Nothing is ever cloned, pushed or made outside the root, and
-an existing name is refused, never merged into.
+repository on the plan's branch and a first commit (a room needs a commit to cut its worktree from). The branch is `BRANCH` unless the caller
+names an initial one (`initial_branch`), and the plan's digest binds the create to the branch it showed. Nothing is ever cloned, pushed or
+made outside the root, and an existing name is refused, never merged into.
 
 An EXISTING folder is taken in by the third door, `adopt_plan` / `adopt` (2026-10-25: kontrl-mobile came in by hand the day before - `git init`,
 `.dart_tool` in `.megaignore` - and the owner's rule is that no such step is ever done by hand). What adopt adds is only what is missing: a git
@@ -23,11 +24,13 @@ import subprocess
 
 import rigcore.common.filestore as _fs
 import rigcore.common.packspec as _packspec
+import rigcore.common.projectsource as _ps
 
 NAME_RE = re.compile(r"^[a-z][a-z0-9._@-]{1,40}$")
 RESERVED = frozenset({"libs", "components", "project", "docs", "node_modules", "vendor"})   # the containers and what a tool puts at the top
 INVALID, RESERVED_NAME, EXISTS, NO_ROOT, STALE, FAILED = "invalid", "reserved", "exists", "no_root", "stale", "failed"
 MISSING = "missing"
+BAD_BRANCH = "bad_branch"
 BRANCH = "main"
 AUTHOR = ("owner", "owner@panel")
 GITIGNORE = "node_modules/\nvendor/\n.env\n.env.*\n!.env.example\n*.log\n.DS_Store\n"
@@ -42,6 +45,18 @@ def normalize(name):
 def valid_name(name):
     """True when `name` is one word of lower-case letters, digits and `._@-`, starting with a letter (the rule the Telegram prompt always had)."""
     return bool(NAME_RE.fullmatch(name or "")) and ".." not in name and not name.endswith((".", ".git", ".lock"))
+
+
+def initial_branch(branch):
+    """The initial branch of a new local repository: the trimmed name when git may start a ref with it, `BRANCH` when nothing was given, else
+    None (the refusal). The shape is the clone's branch rule (`_ps.BRANCH`); on top of it git itself refuses a `..`, a `//`, a name that ends
+    in `.`, `.lock` or `/`, and `HEAD` itself (a symbolic ref, not a branch)."""
+    text = str(branch or "").strip()
+    if not text:
+        return BRANCH
+    if (not _ps.BRANCH.fullmatch(text) or ".." in text or "//" in text or text.endswith((".", ".lock", "/")) or text == "HEAD"):
+        return None
+    return text
 
 
 def layout(name):
@@ -70,20 +85,29 @@ def refusal(root, name, known=()):
     return ""
 
 
-def _digest(name, path, files):
-    return hashlib.sha1(json.dumps([name, path, files], ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+def _digest(name, path, files, branch=None):
+    """The 16-hex of the plan: name, path, files - and the branch, when the plan carries one (adopt's plans do not: their digest keeps the old
+    shape, so a preview that is in flight when the code moves keeps confirming)."""
+    payload = [name, path, files] + ([branch] if branch is not None else [])
+    return hashlib.sha1(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
 
-def plan(root, name, known=()):
-    """What creating `name` under `root` would do, written nowhere: `{name, path, branch, files: [{path, bytes}], refused, digest}`. `refused` is
-    a `refusal` code or "". The `digest` identifies exactly this plan: `create` does nothing unless it is handed the digest the owner saw."""
+def plan(root, name, known=(), branch=None):
+    """What creating `name` under `root` would do, written nowhere: `{name, path, branch, files: [{path, bytes}], refused, digest}`. `branch` is
+    the optional initial branch (`initial_branch`: `BRANCH` when omitted); a name git may not start with is `BAD_BRANCH`. `refused` is a
+    `refusal` code or "". The `digest` identifies exactly this plan - branch included: `create` does nothing unless it is handed the digest of
+    the plan the owner saw, and a create for another branch is `STALE`."""
     name = normalize(name)
+    chosen = initial_branch(branch)
     why = refusal(root, name, known)
+    if not why and chosen is None:
+        why = BAD_BRANCH
     path = os.path.join(root or "", name)
     files = layout(name) if valid_name(name) else []
-    return {"name": name, "path": path, "branch": BRANCH, "refused": why,
+    shown = BRANCH if chosen is None else chosen
+    return {"name": name, "path": path, "branch": shown, "refused": why,
             "files": [{"path": rel, "bytes": len(text.encode("utf-8"))} for rel, text in files],
-            "digest": _digest(name, path, files)}
+            "digest": _digest(name, path, files, shown)}
 
 
 def _run_git(path, *args):
@@ -97,11 +121,13 @@ def _is_child(root, path):
     return os.path.dirname(os.path.realpath(path)) == os.path.realpath(root)
 
 
-def create(root, name, confirm, known=()):
-    """Make the project. `(result, "")` on success (`{name, path, branch, commit, files}`), else `(None, code)` with a `refusal` code, `STALE` (the
-    digest is not the plan's now: the page showed something else) or `FAILED` (a step broke; what was made is removed again, and only what this
-    call made). The folder is made with `os.mkdir`, so a name that appeared meanwhile is refused, not entered."""
-    shown = plan(root, name, known)
+def create(root, name, confirm, known=(), branch=None):
+    """Make the project on the branch `plan` showed (`initial_branch` of `branch`, `BRANCH` when omitted). `(result, "")` on success
+    (`{name, path, branch, commit, files}`), else `(None, code)` with a `refusal` code (a name git may not start with is `BAD_BRANCH`), `STALE`
+    (the digest is not the plan's now: the page showed something else, another branch among them) or `FAILED` (a step broke; what was made is
+    removed again, and only what this call made). The folder is made with `os.mkdir`, so a name that appeared meanwhile is refused, not
+    entered."""
+    shown = plan(root, name, known, branch)
     if shown["refused"]:
         return None, shown["refused"]
     if str(confirm or "") != shown["digest"]:
@@ -118,7 +144,7 @@ def create(root, name, confirm, known=()):
     try:
         for rel, text in layout(shown["name"]):
             _fs.atomic_write(os.path.join(path, *rel.split("/")), text)
-        steps = [("init", "-q", "-b", BRANCH), ("add", "-A"), ("commit", "-q", "-m", "project: %s" % shown["name"])]
+        steps = [("init", "-q", "-b", shown["branch"]), ("add", "-A"), ("commit", "-q", "-m", "project: %s" % shown["name"])]
         for step in steps:
             code, out = _run_git(path, *step)
             if code != 0:
@@ -128,7 +154,7 @@ def create(root, name, confirm, known=()):
         if _is_child(root, path):
             shutil.rmtree(path, ignore_errors=True)       # only the folder this call just made
         return None, FAILED
-    return {"name": shown["name"], "path": path, "branch": BRANCH, "commit": sha[:12], "files": [item["path"] for item in shown["files"]]}, ""
+    return {"name": shown["name"], "path": path, "branch": shown["branch"], "commit": sha[:12], "files": [item["path"] for item in shown["files"]]}, ""
 
 
 
@@ -259,6 +285,6 @@ def adopt(root, name, confirm, known=()):
     return dict(made, commit=sha[:12]), ""
 
 
-__all__ = ["AUTHOR", "BRANCH", "EXISTS", "FAILED", "GITIGNORE", "IGNORE_FILES", "INVALID", "MISSING", "NAME_RE", "NO_ROOT",
-           "RESERVED", "RESERVED_NAME", "STALE", "adopt", "adopt_plan", "adopt_refusal", "create", "generated_dirs", "layout", "normalize",
-           "plan", "refusal", "valid_name"]
+__all__ = ["AUTHOR", "BAD_BRANCH", "BRANCH", "EXISTS", "FAILED", "GITIGNORE", "IGNORE_FILES", "INVALID", "MISSING", "NAME_RE", "NO_ROOT",
+           "RESERVED", "RESERVED_NAME", "STALE", "adopt", "adopt_plan", "adopt_refusal", "create", "generated_dirs", "initial_branch", "layout",
+           "normalize", "plan", "refusal", "valid_name"]

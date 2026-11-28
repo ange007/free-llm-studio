@@ -1216,6 +1216,14 @@ try:
 except Exception as _rigcore_projsync_error:                       # noqa: BLE001
     _rigcore_projsync = None
     RIGCORE_PROJSYNC_WHY = str(_rigcore_projsync_error)[:200]
+# The owner's base-branch selection (rigcore.panel.basepinsel, design 2026-11-27): the preview reads the app host's
+# attested heads, the apply writes the pin through rigcore.common.branchapply only, gated on base_pin_enforce. Its own
+# guard: a release without it answers 501 on its route.
+try:
+    import rigcore.panel.basepinsel as _rigcore_basepinsel
+except Exception as _rigcore_basepinsel_error:                     # noqa: BLE001
+    _rigcore_basepinsel = None
+    RIGCORE_BASEPINESEL_WHY = str(_rigcore_basepinsel_error)[:200]
 
 
 def post_json(url, body, method="POST", timeout=60):  # a-room-speaks-with-its-own-voice

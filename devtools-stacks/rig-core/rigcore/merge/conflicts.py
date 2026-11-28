@@ -9,6 +9,7 @@ import time
 
 
 from rigcore import common as _common
+import rigcore.common.basepingate as _basepingate
 import rigcore.common.checkpointref as _checkpointref
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
@@ -536,6 +537,19 @@ def apply_conflict_patch(cid, project, branch, entry, title):
             dirty.append(line)
     if not base_name or not master_head_full:
         return False, "базової гілки не визначив", None
+    # The base pin's gate (`git_finish_branch` asks the same): the second door lands on the base too, so a pinned
+    # project's patch may only land on the branch the pin confirms - the store's pin read fresh, the canonical
+    # checkout holding the pinned branch's ref. A confirmed unpinned project carries its receipt (branch "", the
+    # revision) to the advance, which rechecks it before it writes, as the merge's landing does. Nothing is built
+    # yet - refusing here touches nothing at all.
+    pin_ok, pin_why, pin = _basepingate.gate(project, os.path.join(_config.projects_root(), project))
+    if not pin_ok:
+        _common.log("merge:", "%s: base pin refusal: %s" % (project, pin_why))
+        return False, pin_why, None
+    pin_ok, pin_why = _basepingate.target_check(project, base_name, pin)
+    if not pin_ok:
+        _common.log("merge:", "%s: base pin refusal: %s" % (project, pin_why))
+        return False, pin_why, None
     # a-room-ends-with-a-card-the-owner-can-open: the button is labelled with the merge target.
     if branch_head_then and branch_head_now and branch_head_then != branch_head_now:
         into = _git.base_branch_name(project) or "master"
@@ -635,7 +649,7 @@ def apply_conflict_patch(cid, project, branch, entry, title):
         return False, "не визначив голову інтеграційного дерева", None
     write_targets = set(patch_files) | ({"docs/TASKS/done/%s.md" % task_slug} if task_slug else set())
     code, said = _finish.advance_base(project, root, canon, base_name, here, final_sha, master_head_full, write_targets, cid, branch,
-                                      note="conflict patch fast-forward")
+                                      note="conflict patch fast-forward", pin=pin)
     _prune_merge_worktree()
     if code == _finish.BASE_MOVED:
         into = _git.base_branch_name(project) or "master"

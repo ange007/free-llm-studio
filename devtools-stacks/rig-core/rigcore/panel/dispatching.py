@@ -7,6 +7,7 @@ reached lazily through `_legacy_panel`, inside a function body."""
 
 import os
 import re
+import shlex
 import subprocess
 import threading
 import time
@@ -15,6 +16,8 @@ import urllib.parse
 
 from rigcore import outcome as _outcome
 import rigcore.common.basebranch as _basebranch
+import rigcore.common.basepin as _basepin
+import rigcore.common.basepinstore as _basepinstore
 import rigcore.common.config as _dispatch_config
 import rigcore.common.filestore as _fs
 import rigcore.common.handover_note as _handover_note
@@ -37,6 +40,7 @@ import rigcore.panel.pageactions as _pageactions
 import rigcore.panel.attemptlane as _attemptlane
 import rigcore.mechtrail as _mechtrail
 import rigcore.common.attempts as _attempts
+import rigcore.panel.basecensus as _basecensus
 
 
 def refused_by(gate, error, status=409, **extra):
@@ -69,17 +73,324 @@ def dispatch_gate(project, task):
 
 class _Dispatch:
     """What `dispatch_task` hands from phase to phase (`_preflight`, `_open_room`, `_tag_and_brief`): the call's own arguments, then what each
-    phase leaves for the next. Like `_Poll` in `rigcore.loop`: a phase reads what it needs at its top and writes back what the next one reads."""
+    phase leaves for the next - the preflight's `row`, `task_path`, `carried`, `freed` and, with the base pin gate on, the RECEIPT the
+    preflight's fresh read confirmed (`base_pin`): the pin's facts (branch, base tip, common dir, revision) for a pinned project, the
+    unpinned receipt (branch "", the revision) for a confirmed unpinned one - which the room-time check of `_tag_and_brief` re-reads
+    against the store (and, for a pin, verifies the room's own tree against) at the last moment before the brief. Off, it is "" and
+    nothing here runs. Like `_Poll` in `rigcore.loop`: a phase reads what it needs at its top and writes back what the next one reads."""
 
     def __init__(self, task, project, from_scratch, lane_choice, owner):
         self.task, self.project, self.from_scratch, self.lane_choice, self.owner = task, project, from_scratch, lane_choice, owner
         self.row, self.task_path, self.carried, self.freed = None, "", None, ""
         self.boxes, self.branch, self.branch_why, self.guard, self.keep, self.key_why, self.keyed = "", "", "", None, {}, "", ""
         self.lane, self.lane_rule, self.lane_why, self.profile_name, self.workdir = "", "", "", "", ""
+        self.base_pin = ""
+
+
+def _base_pin_check(project):
+    """The base pin's question, asked read-only (design 2026-11-27, project base branch and sync health): may this
+    project be started on its base right now?
+
+    It is asked only on a host that opted in (`rigcore.common.config.base_pin_enforce`, `BASE_PIN_ENFORCE` in the
+    operator config - off by default). Off, the answer is "yes" before anything is read: the legacy base resolution
+    runs exactly as it did before this gate existed, even with a missing or corrupt settings store - the store is
+    not read, the probe is not asked, and no action-log line is written. The opt-in is host-owned operator config,
+    never the settings store: a store that is missing or corrupt can switch the gate neither on nor off.
+
+    With the gate on, `rigcore.common.basepinstore` reads the project's pin from the settings store FRESH (its reader never serves
+    the last good file over a damaged one), and a pinned project's canonical checkout is probed FRESH -
+    `rigcore.common.basepin.probe` with its own `git -C` in this process, in the project's own tree under the projects
+    root (`config.projects_root`, the one reader, read at call time: the server's execution context, not a client path, not
+    the panel's cached view). The probe's pin is the store's record itself (branch and revision, never a commit), drop-in.
+
+    - a project that cannot key a pin record (the store's own `settings.valid_project_key` rule, which its writer
+      applies too): no pin can exist for it and none can be written - but with the gate on the state cannot be
+      claimed, so it is a refusal, never an unpinned project (the probe is never asked);
+    - confirmed unpinned (the store reads clean, the project holds no branch, no record, no tombstone): the
+      legacy base resolution is unchanged (the probe is never asked), and the answer carries the RECEIPT -
+      branch "", the revision the store holds - which the room-time check re-reads before the brief: a pin
+      that lands between the preflight and the room is a policy the start did not read;
+    - the store missing, corrupt or unreadable, the member or the record malformed: not startable - an unreadable
+      store is never reinterpreted as an unpinned project; the fallback is reserved for a confirmed one;
+    - pinned, and the fresh probe confirms the checkout is the pinned base at its current tip: startable;
+    - pinned, and the probe says anything else (a different branch, a detached HEAD, a missing or moved branch,
+      an unreadable repository): not startable - the gate is fail-closed for a pinned project.
+
+    Returns `{"ok": ..., "why": the gate's words ("" when ok), "note": the action-log line for the same answer,
+    "pin": the pin's facts for a confirmed pinned match, the unpinned receipt (branch "", the revision) for a
+    confirmed unpinned one ("" for off and for every refusal)}`; nothing here writes - the
+    run-options preview asks this and shows the answer before the click (`rigcore.panel.rungates`), and the gate
+    below adds the action-log line and the refusal. The facts of a confirmed match - the branch, the base tip
+    the probe resolved, the exact common dir it read it from, the policy revision - are what the dispatch carries
+    to the room: the room-time check of `_tag_and_brief` asks the room's own tree - through the canvas's own
+    shell, the context the room will run in - whether it is the very start this answer allows (the preview
+    ignores the key)."""
+    if not _dispatch_config.base_pin_enforce():
+        # Off (the default): the legacy base resolution runs unchanged, and the store is not even read - a host
+        # without the opt-in is not held by a missing or corrupt store this gate never opens.
+        return {"ok": True, "why": "", "note": "", "pin": ""}
+    try:
+        state, value = _basepinstore.read_pin(project)
+    except ValueError:
+        # The name fails the store's one keying rule, which its writer applies too: no pin can exist for it and
+        # none can be written. The pin state still cannot be claimed, so the gate refuses - a key error is never
+        # read as an unpinned project.
+        return {"ok": False,
+                "why": "the project name %s cannot key a base pin record - the dispatch is held, not run on a guessed base"
+                       % str(project)[:120],
+                "note": "the project name cannot key a pin record (the store's keying rule): the pin state cannot be claimed",
+                "pin": ""}
+    if state == _basepinstore.UNPINNED:
+        # The receipt, not the off answer: the room-time check re-reads the store at the last moment before the
+        # brief and compares the revision, so a pin that lands in between is a refusal, never a base moved under
+        # a policy the start did not read.
+        return {"ok": True, "why": "", "note": "unpinned (revision %d) - the legacy base resolution" % value["revision"],
+                "pin": {"branch": "", "revision": int(value["revision"])}}
+    if state == _basepinstore.UNREADABLE:
+        return {"ok": False,
+                "why": "the base pin of %s cannot be read (the settings store is missing, corrupt or unreadable) - the dispatch is held, not run on a guessed base" % project,
+                "note": "the settings store reads neither clean nor absent: the pin state is unknown, not unpinned",
+                "pin": ""}
+    result = _basepin.probe(os.path.join(_dispatch_config.projects_root(), project), value)
+    if result["reason"] != _basepin.MATCH:
+        return {"ok": False,
+                "why": "the pinned base of %s is not in place (%s: %s) - the room is not started until the checkout is back on %s"
+                       % (project, result["reason"], str(result["words"])[:120], value["branch"]),
+                "note": "%s: %s" % (result["reason"], str(result["words"])[:160]),
+                "pin": ""}
+    return {"ok": True, "why": "",
+            "note": "pinned %s at %s, revision %d - the checkout matches"
+                    % (value["branch"], str(result["commit"])[:12], value["revision"]),
+            "pin": {"branch": str(value["branch"]), "base_commit": str(result["commit"]),
+                    "common_dir": str(result["common_dir"]), "revision": int(value["revision"])}}
+
+
+def _base_pin_preflight(project, d=None):
+    """The base pin's half of the pre-room checks, asked before a room is cleaned, reset or created: the refusal
+    `(body, status)` or None. A refusal is a gate with no override - no "start anyway" past a base the policy
+    cannot confirm. Nothing is cleaned, reset or created before it is asked; the read-only half is
+    `_base_pin_check` (the run-options preview asks it without the action-log line). On a host without the
+    opt-in (`config.base_pin_enforce` off, the default) it passes before the store is read: the legacy base
+    resolution runs with no refusal, no probe and no action line. The dispatch's `d`, when given: the pin's
+    facts the check confirmed are left on it (`base_pin`) - one fresh read serves the gate and the room-time
+    check, never two; and a confirmed `from_scratch` is refused here, before the reset of `_open_room` can move
+    the task's branch to a base the pin does not confirm."""
+    state = _base_pin_check(project)
+    if d is not None:
+        d.base_pin = state["pin"]
+    if state["note"]:
+        _legacy_panel.note_action("base pin" + ("" if state["ok"] else " REFUSED"), project, state["note"])
+    if not state["ok"]:
+        return refused_by("basepin", state["why"])
+    if d is not None and str((d.base_pin or {}).get("branch") or "") and d.from_scratch:
+        # "From a clean base" is a mutation, and the pin does not confirm it: the reset in `_open_room` would move the
+        # task's branch to the project's CONFIGURED base, which for a pinned project need not be the pinned branch - the
+        # branch would move before the room-time check of `_tag_and_brief` could refuse it. A pinned project therefore
+        # does not start from a clean base in this slice: it starts plain, from its pinned base tip (or the pin is
+        # lifted, which bumps the revision and is detected everywhere).
+        _legacy_panel.note_action("base pin REFUSED", project,
+                    "from a clean base is refused for a pinned project: its reset would move the task's branch to the "
+                    "project's configured base, which the pin does not confirm")
+        return refused_by("basepin",
+            "a pinned project does not start from a clean base: its reset would move the task's branch to the "
+            "project's configured base, which the pin does not confirm - start plain, or lift the pin")
+    return None
+
+
+def _canvas_tree_facts(workdir):
+    """The room's tree, as the canvas's own shell sees it - the execution context the room will run in, not
+    the panel's view of the same path (the paths are the canvas's, the git binary and the files are the ones
+    only the room's agent sees; a `git -C` in the panel's process is not that context even when the strings
+    match). ONE command, one answer: five facts of the tree, each a `LABEL value` line, with the path quoted
+    as shell argv (`shlex.quote`, the same quoting `rigcore.dispatch` uses for its canvas commands), run
+    through the canvas's bash endpoint (the seam `worktrees.merge_stage0_head` uses):
+
+    - `TOP` - the tree's top-level, which must be the room's path EXACTLY (a directory under a repository's
+      top-level is not that tree - a room must not run under someone else's);
+    - `GITDIR` - the tree's own git dir, which must DIFFER from its common dir (a linked worktree's own
+      `worktrees/<name>` entry; a plain checkout's git dir is the common dir itself, and no room runs in a
+      plain checkout);
+    - `COMMON` - the repository's common dir, which must be the one the pin was read from;
+    - `BRANCH` - the branch the tree is on (empty when detached);
+    - `HEAD` - the starting commit.
+
+    No `safe.directory` override: the canvas's own trust config is what answers, and a git that does not
+    trust the path (or a path that is no tree at all to it) names no facts. `(facts, "")` on the answer,
+    `({}, why)` when the canvas shell itself did not answer or refused. An unknown fact is a refusal at the
+    caller - the tree is not verified, not assumed."""
+    quoted = shlex.quote(workdir)
+    command = " ; ".join(
+        "printf '%s %%s\\n' \"$(git -C %s %s 2>/dev/null)\"" % (label, quoted, args)
+        for label, args in (
+            ("TOP", "rev-parse --show-toplevel"),
+            ("GITDIR", "rev-parse --absolute-git-dir"),
+            ("COMMON", "rev-parse --path-format=absolute --git-common-dir"),
+            ("BRANCH", "branch --show-current"),
+            ("HEAD", "rev-parse HEAD"),
+        ))
+    try:
+        out = _legacy_panel.post_json(_legacy_panel.CANVAS + "/api/bash/execute_bash_command",
+                                      {"command": command, "timeout": 60}, timeout=90) or {}
+    except Exception as error:                                  # noqa: BLE001
+        return {}, "the canvas shell did not answer for the room's tree: %s" % str(error)[:120]
+    if str(out.get("exit_code") or out.get("error") or "") not in ("", "0"):
+        return {}, "the canvas shell refused the room's tree facts: %s" % (
+            (str(out.get("stderr") or out.get("output") or "").strip() or "no answer")[:120])
+    facts = {}
+    for line in str(out.get("stdout") or out.get("output") or "").splitlines():
+        label, sep, value = line.strip().partition(" ")
+        if label in ("TOP", "GITDIR", "COMMON", "BRANCH", "HEAD"):
+            facts[label] = value
+    return facts, ""
+
+
+def _base_pin_unpinned_room_check(project, task, pin):
+    """The room-time question for a dispatch whose preflight confirmed the project UNPINNED at a revision (the
+    gate on: off carries no receipt, and neither does any refusal): may THIS room still be briefed? The store,
+    re-read FRESH at the last moment before the brief, must still read unpinned AT THE REVISION the preflight
+    saw: a pin that landed in between is a policy the start did not read, and a revision that moved and came
+    back (a pin, then an unpin) is the ABA the monotonic revision exists to refuse - the receipt is compared by
+    revision, never by "still unpinned". The tree is not asked: an unpinned project starts from the legacy base
+    resolution, and there is no pinned tip to hold it to. `""` when the receipt still stands; the refusal's
+    words otherwise."""
+    try:
+        state, value = _basepinstore.read_pin(project)
+    except ValueError:
+        state, value = _basepinstore.UNREADABLE, None
+    if state == _basepinstore.UNREADABLE:
+        return ("the base pin of %s cannot be re-read before the brief (the settings store is missing, corrupt "
+                "or unreadable) - the room is not briefed on a base the policy cannot confirm" % project)
+    if state != _basepinstore.UNPINNED:
+        return ("the base pin of %s was set to %s between the preflight and the room (the preflight confirmed "
+                "it unpinned at revision %d, the store now reads %d) - the room is not briefed over a policy it did not read"
+                % (project, str(value["branch"])[:60], int(pin.get("revision") or 0), int(value["revision"])))
+    if int(value["revision"]) != int(pin.get("revision") or 0):
+        return ("the base pin of %s moved between the preflight and the room (the preflight confirmed it "
+                "unpinned at revision %d, the store now reads %d) - the room is not briefed over a policy it did not read"
+                % (project, int(pin.get("revision") or 0), int(value["revision"])))
+    return ""
+
+
+def _base_pin_room_check(project, task, pin, workdir, expected_branch, continued_branch, fresh_base, carried):
+    """The base pin's question, asked of the room at the last moment before its brief (design 2026-11-27,
+    project base branch and sync health): may THIS room run on THIS tree?
+
+    The UNPINNED receipt (the preflight confirmed the project unpinned at a revision, the gate on) asks the
+    store, not the tree - `_base_pin_unpinned_room_check`: the store, re-read FRESH here, must still read
+    unpinned at that revision (a pin that landed in between is a policy the start did not read). Everything
+    below is the PINNED receipt's question - the tree's:
+
+    The preflight asked the question of the canonical checkout and recorded its answer in `pin` (the branch,
+    the base tip the probe resolved, the exact common dir it read it from, the policy revision). This re-asks
+    it of the tree the room will actually run in - and the asking goes through the canvas's own shell
+    (`_canvas_tree_facts`), the execution context of the room: the panel's own `git -C` is a different context
+    that merely shares a path string, and a canvas that disagrees with the panel is the one the room will see,
+    so it is the one held to the pin. The facts, read in ONE canvas command (one answer, no fact from a
+    moment before the others; the canvas's own trust config answers, no `safe.directory` override):
+
+    - a start the pin cannot verify is refused before anything is read: a continued previous attempt's branch
+      (its starting point is its own work, not the base), a checkpoint of an earlier attempt (`fresh_base`), a
+      stage-0 carry (its approved head would sit over the pinned base). A pinned `from_scratch` never gets
+      here: its reset is a mutation to the project's configured base the pin does not confirm, so `_preflight`
+      refuses it before the reset runs;
+    - the store is re-read FRESH and the pin must still be on record at the revision the preflight saw, for
+      the same branch: a pin lifted or changed in between moved the policy, and a room is not briefed over a
+      policy it did not read (an unreadable store is a refusal, never an unpinned project);
+    - the tree at the room's path, in the canvas, must be the room's own linked worktree of the exact
+      repository the pin was read from: its top-level must be the room's path exactly (not a directory under
+      another tree), its own git dir must differ from the common dir (a linked worktree, not a plain
+      checkout), and the common dir must be the one the preflight's probe read from;
+    - the branch it is on must be the task's own branch the dispatch gave it - and never the pinned base
+      branch itself, which a room must not run on;
+    - its HEAD must be the base tip the preflight recorded: the starting SHA the room was cut from. A base
+      that moved in between, or a start that did not land on the tip, is a refusal. A fact the canvas cannot
+      name (no tree there, a git that does not trust the path, a shell that did not answer) is a refusal -
+      the tree is never verified by assumption.
+
+    `""` when every fact holds; the refusal's words otherwise - the caller drops the room the canvas already
+    made (the same safe drop a refused continuation uses) and never sends the brief. The pinned project's
+    boundary, in words: it dispatches plain, from its pinned base tip - from a clean base, continuing,
+    checkpointing and carrying over it are refused for it, while every unpinned project keeps those starts
+    exactly as before (but its UNPINNED receipt is still re-read before the brief, above)."""
+    if not str(pin.get("branch") or ""):
+        # The UNPINNED receipt: the start is the legacy one - the room may have been cut from whatever the
+        # legacy base resolution named, so there is no pinned tip to verify the tree against - but the store is
+        # re-read FRESH here, at the last moment before the brief, and it must still read unpinned AT THE
+        # REVISION: a pin that landed between the preflight and the room is a policy the start did not read.
+        return _base_pin_unpinned_room_check(project, task, pin)
+    if carried:
+        return ("a pinned project does not carry a stage-0 head: the room of %s would start with the approved "
+                "test merged over the pinned base, which the pin does not confirm" % task)
+    if fresh_base:
+        return ("a pinned project does not start from a checkpoint: the room of %s would start from %s, not the "
+                "pinned base tip" % (task, str(fresh_base.get("line") or "the earlier attempt's checkpoint")[:120]))
+    if continued_branch:
+        return ("a pinned project does not continue a previous attempt's branch: the room of %s would start on "
+                "%s, whose head is the pin's not" % (task, continued_branch))
+    try:
+        state, value = _basepinstore.read_pin(project)
+    except ValueError:
+        state, value = _basepinstore.UNREADABLE, None
+    if state == _basepinstore.UNREADABLE:
+        return ("the base pin of %s cannot be re-read before the brief (the settings store is missing, corrupt "
+                "or unreadable) - the room is not briefed on a base the policy cannot confirm" % project)
+    if state != _basepinstore.PINNED:
+        return ("the pin of %s is no longer on record (the store now reads %s, revision %d; the preflight saw "
+                "%d) - the room is not briefed over a policy that moved"
+                % (project, state, int((value or {}).get("revision") or 0), int(pin["revision"])))
+    if value["revision"] != pin["revision"] or value["branch"] != pin["branch"]:
+        return ("the pin of %s moved between the preflight and the room (now %s at revision %d, the preflight "
+                "saw %s at %d) - the room is not briefed over a policy it did not read"
+                % (project, value["branch"], int(value["revision"]), pin["branch"], int(pin["revision"])))
+    if not workdir or not _worktrees.own_checkout(workdir, project):
+        return "the room of %s has no linked worktree of its own to verify against the pin" % task
+    # The panel's view of the path is not asked: the canvas's shell is, in ONE command - one answer, so no
+    # fact is from a moment before the others. No canvas-to-host conversion here - the canvas answers in its
+    # own coordinates, the `workdir` the canvas itself reported for the room.
+    facts, why = _canvas_tree_facts(workdir)
+    if why:
+        return "the room of %s could not be asked for its tree in the canvas shell (%s)" % (task, why)
+    if not any(facts.get(label) for label in ("TOP", "GITDIR", "COMMON", "BRANCH", "HEAD")):
+        return ("the room of %s' tree named no facts at all in the canvas shell (no tree there to its git, or "
+                "a tree its git does not trust) - not briefed" % task)
+    common = facts.get("COMMON", "")
+    if not common:
+        return "the room of %s named no common directory the pin can be compared to - not briefed" % task
+    if os.path.normpath(common) != os.path.normpath(str(pin["common_dir"])):
+        return ("the room of %s is not linked to the repository the pin was read from (its common dir is %s, "
+                "the pin's is %s)" % (task, common[:120], str(pin["common_dir"])[:120]))
+    top = facts.get("TOP", "")
+    if not top:
+        return "the room of %s named no top-level the pin can be compared to - not briefed" % task
+    if os.path.normpath(top) != os.path.normpath(workdir):
+        return ("the room of %s' path %s is not its tree's top-level (the canvas names %s) - a room runs in "
+                "its own tree, not under a parent's" % (task, workdir[:120], top[:120]))
+    gitdir = facts.get("GITDIR", "")
+    if not gitdir:
+        return "the room of %s named no git dir of its own - not briefed" % task
+    if os.path.normpath(gitdir) == os.path.normpath(common):
+        return ("the room of %s' tree is a plain checkout, not a linked worktree of its own (its git dir is "
+                "the repository's common dir) - a room must not run in a plain checkout" % task)
+    branch = facts.get("BRANCH", "")
+    if not branch:
+        return "the room of %s' branch could not be resolved from its tree - not briefed on a branch the pin cannot name" % task
+    if branch != expected_branch:
+        return "the room of %s is on %s, not the task branch %s the dispatch gave it" % (task, branch, expected_branch)
+    if expected_branch == pin["branch"]:
+        return ("the room of %s would run on the pinned base branch %s itself - the pinned base is not a room's "
+                "branch" % (task, pin["branch"]))
+    head = facts.get("HEAD", "")
+    if not head:
+        return "the room of %s named no starting commit the pin can confirm - not briefed" % task
+    if head != str(pin["base_commit"]):
+        return ("the room of %s starts at %s, not the pinned base tip %s the preflight recorded - a base that "
+                "moved between the preflight and the room, or a start that did not land on the tip, is not "
+                "briefed over" % (task, head[:12], str(pin["base_commit"])[:12]))
+    return ""
 
 
 def _preflight(d):
-    """The holds and guards before a room exists (the pause, the task row, the task's hold, the lane choice, the carried stage-0 head, the hygiene
+    """The holds and guards before a room exists (the pause, the task row, the base pin, the task's hold, the lane choice, the carried stage-0 head, the hygiene
     of a finished room that left nothing, the ticked boxes, the onbase check, the project guard, the preflight, the origin check, the shapes
     refresh): the refusal `(body, status)` or None. What the later phases read (`row`, `task_path`, `carried`, `freed`) is left on `d`."""
     task, project, from_scratch, lane_choice, owner = d.task, d.project, d.from_scratch, d.lane_choice, d.owner
@@ -95,6 +406,13 @@ def _preflight(d):
     row = ([item for item in rows if item["id"] == task] or [None])[0]
     if not row:
         return refused_by("task", "no open task file %s in %s" % (task, project), 404)
+    # The base pin gate, before the first destructive step of a dispatch (a room deleted by the hygiene
+    # below, a branch reset by "from a clean base" in `_open_room`): a pinned project whose pinned base the
+    # fresh probe cannot confirm is not started, and an unreadable store is not an unpinned project. The
+    # confirmed pin's facts are left on `d` for the room-time check of `_tag_and_brief`.
+    base_refusal = _base_pin_preflight(project, d)
+    if base_refusal is not None:
+        return base_refusal
     # The dispatcher's own rules for a task a room may not be started on (`task_dispatch_hold`): blocked, a decision asked of a
     # person, parked for the owner. `from_scratch` is the owner's explicit override of a given-up task and is not asked.
     if not from_scratch:
@@ -183,7 +501,14 @@ def _preflight(d):
     # state agree with what is actually current before the request goes out, not after: this is the
     # one moment the check is needed and its cost (a `git fetch`, a couple `git log` calls) is spent
     # right here rather than on every room regardless of whether it asks for a tree.
-    if _legacy_panel.rig_origin is not None:
+    if str((d.base_pin or {}).get("branch") or ""):
+        # The pin holds the base: the auto origin repair (a `git fetch`, and a fast-forward of the local base when origin
+        # is newer) is not run over a pinned project before a mutation - it would move the very start the pin confirmed.
+        # The room-time check of `_tag_and_brief` holds the line instead: a room that did not land on the pinned tip is
+        # dropped, not briefed.
+        _legacy_panel.note_action("origin-check SKIPPED", project,
+            "pinned project: the pin holds the base; the auto origin repair is not run over it")
+    elif _legacy_panel.rig_origin is not None:
         try:
             origin_check = _legacy_panel.rig_origin.check_and_fix(os.path.join(_legacy_panel.PROJECTS_ROOT, project))
         except Exception as error:                                 # noqa: BLE001 - a git surprise must
@@ -263,6 +588,10 @@ def _open_room(d):
     spec = _dispatch.room_spec(
         "task", "", [project], task=task, agent_profile=profile_name, profile_id=profile, lane=lane, native_tree=True,
         hook_config=guard, key=True, key_required=True, tags={"source": "panel-dispatch", "task": task, "project": project})
+    reserve_cid = str(spec.room_cid or "")
+    _, pin_why = _basecensus.reserve_start_for(project, reserve_cid)   # the in-flight mark, before the canvas is asked (the census gap); a refusal below gives it back
+    if pin_why:
+        return refused_by("basepin", pin_why)
     # The canvas cuts the room's worktree itself, under a 30 s timeout of its own; a slow tree makes the create a 5xx and leaves a locked
     # worktree behind. `create_room` retries a 5xx (CREATE_ATTEMPTS), and `sweep_initializing_worktrees` clears what the last attempt
     # leaked before each try. A 4xx is the canvas refusing deliberately.
@@ -281,19 +610,25 @@ def _open_room(d):
         if refused.kind == "key":
             # A keyless room is not a lesser room, it is an unaccountable one - no budget of its own, no rpm limit, and no spend row that
             # names it. `mint` has already retried the generate six times, so the gateway is genuinely unreachable.
-            _roomsweeps.drop_room(refused.cid, refused.why)
+            gone = _roomsweeps.drop_room(refused.cid, refused.why)
+            _basecensus.settle_start(refused.cid, reserve_cid, refused.why, gone)
             return {"ok": False, "error": refused.why[:200]}, 502
         gone = _roomguard.drop_unguarded_room(refused.cid, project, "", [], False)
+        _basecensus.settle_start(refused.cid, reserve_cid, refused.why)
         _legacy_panel.note_action("room REFUSED: no pre_tool_use guard", "%s/%s" % (project, task),
                     "%s: %s - %s" % (str(refused.cid)[:8], refused.why, gone))
         return {"ok": False, "cid": refused.cid,
                 "error": ("won't run a room the canvas stored no guard for: %s (%s)" % (refused.why, gone))[:300]}, 409
     except Exception as error:                                     # noqa: BLE001
         status = getattr(error, "code", None)
+        _basecensus.release_reservation(reserve_cid, str(error)[:200])
         return {"ok": False, "error": ("HTTP Error %s: %s" % (status, getattr(error, "reason", "")) if status else str(error))[:140]}, 502
     cid = str(created.get("id") or "")
     if not cid:
+        _basecensus.release_reservation(reserve_cid, "the canvas created a room and did not say which")
         return {"ok": False, "error": "the canvas created a room and did not say which"}, 502
+    if cid != reserve_cid:
+        _basecensus.move_reservation(reserve_cid, cid)   # the retried create made the room under its own id
     keyed, key_why = created.get("keyed") or "", created.get("key_why") or ""
     if not lane_choice and lane and str(lane_why).startswith(_attemptlane.FINAL_WHY):
         try:                                                       # the one final room of a burned task: counted once per version of the file
@@ -324,7 +659,9 @@ def _open_room(d):
 
 def _tag_and_brief(d, cid):
     """What follows the room's creation: the bridge's plural tags and the spend attribution on the room, the branch (continued, or renamed from
-    the native one) and the carried stage-0 head, the room's tags, the brief and its findings, the goal record, the first message, the guard
+    the native one) and the carried stage-0 head, the room's tags, the base pin's room-time check asked of the canvas's own shell (a pinned
+    project: the brief goes only when the tree, in the context the room will run in, verifies as the pin's start), the brief and its findings,
+    the goal record, the first message, the guard
     check, the run, and the answer `(body, status)` of the whole dispatch."""
     task, project, from_scratch = d.task, d.project, d.from_scratch
     task_path, carried = d.task_path, d.carried
@@ -474,6 +811,29 @@ def _tag_and_brief(d, cid):
     except Exception:                                              # noqa: BLE001 - a tag is not worth failing on
         pass
 
+    # The base pin's room-time half, at the last moment before the brief: the preflight asked the canonical
+    # checkout (refusing the starts it cannot confirm - a pinned `from_scratch` among them, before its reset
+    # runs) and left its receipt on `d.base_pin`; this re-reads the store FRESH and, for a pinned receipt,
+    # asks the room's own tree whether it is the very start that confirmation allows - through the canvas's
+    # own shell, the execution context the room will run in, never the panel's view of the same path (the
+    # repository identity, the task branch, the starting SHA); for the unpinned receipt it re-reads the store
+    # itself (a pin that landed in between is a policy the start did not read). Off (the default) `d.base_pin`
+    # is "" and nothing here runs. A refusal drops the room the canvas already made, the same safe drop a
+    # refused continuation uses, and the brief is never sent.
+    if d.base_pin:
+        expected = continued_branch or (fresh_branch or native_branch)
+        why = _base_pin_room_check(project, task, d.base_pin, workdir, expected,
+                                   continued_branch, fresh_base, carried)
+        if why:
+            gone = _roomguard.drop_unguarded_room(cid, project, workdir, [expected, native_branch], bool(keyed))
+            _basecensus.release_reservation(cid, why)
+            _legacy_panel.note_action("room REFUSED: " + ("the pin's policy moved before the brief"
+                                 if not str(d.base_pin.get("branch") or "") else "the tree is not the pin's start"),
+                        "%s/%s" % (project, task), "%s - %s" % (why, gone))
+            _roomstops.rig_notify_rooms("%s/%s: %s (room %s dropped: %s)"
+                             % (project, task, why[:200], cid[:8], gone))
+            return refused_by("basepin", why, cid=cid)
+
     # rig-canvas-39: the brief is assembled here rather than before the create call, because the two
     # facts it was missing - this room's own working directory and the branch in it - are only known
     # once the canvas has answered and the rename above has run. Nothing else moves with it: the brief
@@ -549,6 +909,7 @@ def _tag_and_brief(d, cid):
     unguarded = _roomguard.room_guard_wired(cid, guard)
     if unguarded:
         gone = _roomguard.drop_unguarded_room(cid, project, workdir, [branch, native_branch], bool(keyed))
+        _basecensus.release_reservation(cid, unguarded)            # the room is dropped and never runs: it cannot land
         _legacy_panel.note_action("room REFUSED: no pre_tool_use guard", "%s/%s" % (project, task),
                     "%s: %s - %s" % (cid[:8], unguarded, gone))
         return {"ok": False, "cid": cid,
@@ -565,6 +926,7 @@ def _tag_and_brief(d, cid):
         return {"ok": False, "cid": cid, "url": _rooms.CANVAS_UI % cid,
                 "error": "room %s took its brief but would not start: %s - it is idle, and "
                          "'continue' on the rooms page will start it" % (cid[:8], str(error)[:120])}, 502
+    _basecensus.clear_reservation(cid)   # the room is running: the canvas leg answers for it now, so the in-flight mark comes off the record
 
     _legacy_panel._CACHE.pop("dash_tasks", None)
     _legacy_panel._CACHE.pop("dash_rooms", None)

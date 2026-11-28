@@ -249,7 +249,7 @@ def test_the_options_say_every_gate_the_lanes_a_room_may_use_and_the_default(dis
     base_url, token, rs, tmp_path, root = dispatch_world
     status, body = get_json(base_url, "/api/dash/run-options?project=demo&task=" + FIRST)
     assert status == 200 and body["ok"] and body["lanes"] == ["code", "strong", "fast"], "the paid lane is never offered to a click"
-    assert [g["gate"] for g in body["gates"]] == ["paused", "task", "hold", "ticked", "check", "room", "preflight"] and body["blocked"] is None
+    assert [g["gate"] for g in body["gates"]] == ["paused", "task", "basepin", "hold", "ticked", "check", "room", "preflight"] and body["blocked"] is None
     assert all(g["ok"] and g["override"] == "" for g in body["gates"])
     gone = get_json(base_url, "/api/dash/run-options?project=demo&task=nope")[1]
     assert gone["blocked"]["gate"] == "task" and [g["gate"] for g in gone["gates"]] == ["paused", "task"]

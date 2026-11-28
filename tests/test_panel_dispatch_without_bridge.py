@@ -79,6 +79,8 @@ rs._dispatch.canvas_hooks = lambda: {"pre_tool_use": [{"matcher": "*", "hooks": 
 rs._dispatch.profile_for = lambda *a, **k: ("default", "test")
 rs._dispatch.resolve_agent_profile = lambda name, fresh=True: ("profile-1", "default", "")
 rs._dispatch.starting_instruction = lambda: ""
+import rigcore.common.basepinstore as _bps   # the base pin gate's store read: a store this test never creates reads
+_bps.read_pin = lambda project: (_bps.UNPINNED, {"project": project, "revision": 0})    # UNREADABLE - a refusal, not an unpinned project
 
 payload, status = rs.dispatch_task("t1", "proj")
 snap = os.environ["RIG_GOAL_DIR"]

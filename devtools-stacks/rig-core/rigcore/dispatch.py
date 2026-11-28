@@ -38,6 +38,7 @@ from rigcore import outcome as _outcome
 from rigcore import records as _records
 from rigcore import room as _room
 from rigcore import roomtask as _roomtask
+import rigcore.common.policylock as _policylock
 
 
 class _Why:
@@ -1361,7 +1362,46 @@ def _create_canvas_room(d):
             queue_task(text, title, projects, tier, why, task=str(task or ""))
         _common.log("gate:", "%s: %s" % ("the room does not start" if continuing else "task deferred", why))
         return None
+    # The in-flight reservation, BEFORE the canvas is asked to make anything: between a start's decision and the
+    # canvas's answer the room is invisible to both census legs (`rigcore.panel.basecensus`), and a base pin could
+    # move into exactly that gap - under a room that was already being built. The mark goes on the room's record
+    # under EVERY involved project's policy lock at once, in sorted project order, and those locks are HELD
+    # through the record write itself - not released between the policy read and the durable mark, so a pin's
+    # move (the same project's policy lock) cannot land in between - with the record's own lock taken INSIDE
+    # them, never before. With the policy gate on, a project whose pin cannot be read refuses the start here
+    # rather than building a room over a policy nobody read; a mark the record would not take refuses it too
+    # (an invisible room is the exact gap the mark closes); a host that never opted in reads no store and gains
+    # no refusal. A room of no project reserves nothing (nothing can land in one), which is why a person's chat
+    # is made no record of its own here either.
     lineage_cid = spec.room_cid
+    try:
+        reserved = _records.base_pin_reserve_start(projects, lineage_cid, policy_held=_policylock.policy_held)
+    except ValueError as error:
+        why = ("the project name of this room cannot key a base pin record (%s) - it does not start on a policy "
+               "nobody can read" % str(error)[:120])
+        NO_PLACE[0] = str(why)
+        if not continuing:
+            queue_task(text, title, projects, tier, why, task=str(task or ""))
+        _common.log("gate:", "%s: %s" % ("the room does not start" if continuing else "task deferred", why))
+        return None
+    except _policylock.PolicyBusy as error:
+        why = ("the base pin policy of this room is locked by %s - the start is held, not made on a policy "
+               "nobody can read" % str(error.holder or "")[:40])
+        NO_PLACE[0] = str(why)
+        if not continuing:
+            queue_task(text, title, projects, tier, why, task=str(task or ""))
+        _common.log("gate:", "%s: %s" % ("the room does not start" if continuing else "task deferred", why))
+        return None
+    if reserved is None:
+        # None answers the two questions no store could - an unreadable pin, or a mark the record would not
+        # take. Either way the start is held: it is the gap the mark exists to close.
+        why = ("the base pin of this room could not be reserved (the store is missing, corrupt or unreadable, "
+               "or the record would not take the mark) - it does not start on a guessed base")
+        NO_PLACE[0] = str(why)
+        if not continuing:
+            queue_task(text, title, projects, tier, why, task=str(task or ""))
+        _common.log("gate:", "%s: %s" % ("the room does not start" if continuing else "task deferred", why))
+        return None
     if serves or room_task or owner or topic_by_caller:
         # BEFORE the create, with the lineage: the first notice and the start gate read the room's task from this record. `owner_started`: a person's
         # own start (`owner`, a /new they typed) - the only room `review.parkhold` leaves running on a parked task.
@@ -1458,7 +1498,10 @@ def _create_canvas_room(d):
                 # A race between the check above and the claim here is possible, so we back off: a conversation
                 # without a branch in somebody else's tree means two agents on the same files.
                 _common.log("claim:", "not taken: %s - folding the conversation into the queue" % busy)
-                delete_created_room(created["id"])
+                # the room is deleted AND its record is given back (`drop_unstarted_room`): the in-flight
+                # reservation written before the create would otherwise leave a room the census reads as one
+                # that can land, for a room that never ran
+                drop_unstarted_room(created["id"], "the claim was taken over: %s" % busy)
                 if not continuing:
                     queue_task(text, title, projects, tier, "the claim was taken over: %s" % busy, task=str(task or ""))
                 return None
@@ -1620,7 +1663,13 @@ def start_conversation(text, title=None, projects=None, tools_profile=None, tier
         started = _create_canvas_room(d)
         if started is not d:
             return started
-        return _send_first_brief(d)
+        created = _send_first_brief(d)
+        if created and created.get("id"):
+            # The room really runs now: the canvas leg answers for it (a live room is a room that can land),
+            # so the in-flight mark written before the create comes off its record - a room that merged would
+            # otherwise read `can_land` for as long as a mark from its first moment stood.
+            _records.base_pin_clear_reservation(created["id"])
+        return created
     body = {"initial_message": {"content": [{"type": "text", "text": text}]}}
     if title:
         body["title"] = title

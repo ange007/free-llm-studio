@@ -1,8 +1,18 @@
-"""`rigcore.panel.routes_projects` - the POST routes of the packs, the demos, the project hold, the new project and the sources/sync page, moved out of the review-server's `do_POST` unchanged (see `rigcore.panel.routes`)."""
+"""`rigcore.panel.routes_projects` - the POST routes of the packs, the demos, the project hold, the new project, the
+project's base-branch selection and the sources/sync page, moved out of the review-server's `do_POST` unchanged (see
+`rigcore.panel.routes`)."""
 import time
 
 from rigcore import _legacy_panel as panel
 import rigcore.panel.routes as routes
+
+try:
+    import rigcore.panel.basepinsel as _basepinsel
+except ImportError:
+    _basepinsel = None
+    RIGCORE_BASEPINESEL_WHY = "base branch selection is unavailable"
+else:
+    RIGCORE_BASEPINESEL_WHY = ""
 
 
 @routes.post_route("/api/packs")
@@ -98,6 +108,28 @@ def post_new_project(ctx, data, caller):
         panel.note_action("new-project " + str(data.get("action") or "?") + ("" if body.get("ok") else " REFUSED"), str(data.get("name") or "")[:60],
                     {key: body.get(key) for key in ("ok", "code", "path", "commit") if key in body}, caller=caller)
     return ctx._json(body, status)
+
+
+@routes.post_route("/api/base-pin")
+def post_base_pin(ctx, data, caller):
+    """POST /api/base-pin."""
+    # The owner's base-branch selection (rigcore.panel.basepinsel): `preview` reads, `apply` is the one write - the
+    # pin, through branchapply, only under the project's policy lock, only after the census, only while base_pin_enforce is on.
+    # The read previews are not logged; the apply and its refusal are.
+    if _basepinsel is None:
+        return ctx._json({"ok": False, "error": "rigcore.panel.basepinsel is not installed on this host: " + RIGCORE_BASEPINESEL_WHY}, 501)
+    action = str(data.get("action") or "")
+    project = str(data.get("project") or "")
+    ref = str(data.get("ref") or "")
+    if action == "preview":
+        body, status = _basepinsel.preview_base_selection(project, ref)
+    elif action == "apply":
+        body, status = _basepinsel.apply_base_selection(project, ref, str(data.get("digest") or ""))
+        panel.note_action("base-pin" + ("" if body.get("ok") else " REFUSED"), project[:60] + " <- " + ref[:60],
+                    {key: body.get(key) for key in ("ok", "code", "branch", "revision") if key in body}, caller=caller)
+    else:
+        return ctx._json({"ok": False, "error": "action must be preview or apply"}, 400)
+    return ctx._json(body, status, headers=(("Cache-Control", "no-store"),))
 
 
 @routes.post_route("/api/sync")

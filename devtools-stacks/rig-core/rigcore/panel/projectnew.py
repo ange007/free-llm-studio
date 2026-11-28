@@ -1,6 +1,7 @@
 """`rigcore.panel.projectnew` - the panel's door to a new project: `POST /api/dash/new-project` `preview` (what would be made, nothing written) and
-`create` (made only for the plan the owner was shown); and to an EXISTING folder: `adopt-preview` and `adopt` (the same two steps, for a folder
-that is there already - kontrl-mobile's hand work of 2026-10-24 is this action now).
+`create` (made only for the plan the owner was shown; an optional `branch` names the initial branch of the local repository, `main` when
+omitted, and the confirm digest binds the create to the branch the preview showed); and to an EXISTING folder: `adopt-preview` and `adopt`
+(the same two steps, for a folder that is there already - kontrl-mobile's hand work of 2026-10-24 is this action now).
 
 Two sources (design 2026-10-25 project sources and sync, 5; owner's answers 12.1):
 * "upload": `create` makes the empty project, records it in the sync registry (`source: upload`) and the app host exposes it over SFTP when files
@@ -32,8 +33,8 @@ from rigcore import _legacy_panel
 NOT_DONE = ("hooks", "suite", "stack", "automation")
 BAD_SOURCE, TLS, HOST, NO_STORAGE, TOO_BIG = "bad_source", "tls", "host", "no_storage", "too_big"
 STATUS = {_newproject.INVALID: 400, _newproject.RESERVED_NAME: 400, _newproject.EXISTS: 409, _newproject.NO_ROOT: 503,
-          _newproject.STALE: 409, _newproject.FAILED: 500, _newproject.MISSING: 404, BAD_SOURCE: 400, TLS: 409, HOST: 502, NO_STORAGE: 400,
-          TOO_BIG: 409}
+          _newproject.STALE: 409, _newproject.FAILED: 500, _newproject.MISSING: 404, _newproject.BAD_BRANCH: 400, BAD_SOURCE: 400, TLS: 409,
+          HOST: 502, NO_STORAGE: 400, TOO_BIG: 409}
 ACTIONS = ("preview", "create", "adopt-preview", "adopt", "clone-preview", "clone", "copy-preview", "copy")
 
 
@@ -141,8 +142,10 @@ def _copy(action, root, known, name, data, host):
 
 def new_project(data, secure=False, host=None):
     """`(answer, http status)` for a `preview` or a `create` of the project `name`, an `adopt-preview` / `adopt` of the existing folder `name`,
-    or a `clone-preview` / `clone` from a git URL. `create`, `adopt` and `clone` need the `confirm` digest their preview returned. `secure`: the
-    request came over the TLS listener (a token is accepted only then). `host`: the app host's door (`rigcore.panel.projsync`)."""
+    or a `clone-preview` / `clone` from a git URL. `create`, `adopt` and `clone` need the `confirm` digest their preview returned. For the local
+    (`preview` / `create`) source, `data` may name `branch`, the initial branch of the repository (`main` when omitted; a name git may not start
+    with is refused `bad_branch`). `secure`: the request came over the TLS listener (a token is accepted only then). `host`: the app host's door
+    (`rigcore.panel.projsync`)."""
     action = str((data or {}).get("action") or "")
     if action not in ACTIONS:
         return {"ok": False, "code": "bad_action", "error": _i18n.t("panel.newproject.bad_action")}, 400
@@ -158,12 +161,13 @@ def new_project(data, secure=False, host=None):
         return _clone(action, root, known, name, data, secure, host)
     if action.startswith("copy"):
         return _copy(action, root, known, name, data, host)
-    shown = _newproject.plan(root, name, known)
+    branch = (data or {}).get("branch")
+    shown = _newproject.plan(root, name, known, branch)
     if shown["refused"]:
         return _refused(shown["refused"], name)
     if action == "preview":
         return {"ok": True, "plan": shown, "not_done": list(NOT_DONE), "automation": "off"}, 200
-    made, why = _newproject.create(root, name, (data or {}).get("confirm"), known)
+    made, why = _newproject.create(root, name, (data or {}).get("confirm"), known, branch)
     if not made:
         return _refused(why, name)
     _legacy_panel._CACHE.pop("dash_tasks", None)

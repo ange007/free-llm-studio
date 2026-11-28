@@ -34,6 +34,9 @@
     <p class=sub id=rollout role=status></p>
     <div class=cards id=unit aria-live=polite></div></section>
 
+  <section aria-labelledby=h-health><h2 id=h-health></h2><p class=sub id=health-sub></p>
+    <div id=health class=cards aria-live=polite></div></section>
+
   <section aria-labelledby=h-pair><h2 id=h-pair></h2><p class=sub id=pair-sub></p>
     <form id=pair class=pcard novalidate>
       <div class=field><label for=p-unit id=l-p-unit></label><select id=p-unit></select></div>
@@ -147,6 +150,32 @@ addDict({
     sy_c_title: "Conflicts: changed on both sides ({n})", sy_c_what: "The server's copy kept the name; the far side's lies beside it as .conflictN. Which to keep?",
     sy_c_server: "keep the server's", sy_c_far: "keep the far side's", sy_c_both: "keep both", sy_r_pair: "{mode} · {state}",
     sy_a_webdav: "WebDAV",
+  },
+});
+
+// The project base branch & sync health (read-only) - design 2026-11-27 "Show health in Studio". A second
+// addDict so the words live in English once, in the language the panel is set to, beside the toggle's own
+// mechanism; a shared key wins, so none of these collide with the base dictionary.
+addDict({
+  uk: {
+    sy_health: "Стан бази проєктів",
+    sy_healthSub: "Налаштована база й спостережена перевірка сервера показано окремо від стану пари синхронізації. Це лише показ: базу тут не міняють, і жодна команда Git не надсилається. Порожня відповідь не означає ні здоров'я, ні паузи.",
+    sy_bh_configured: "Налаштована база", sy_bh_observed: "Спостережена перевірка", sy_bh_branch_state: "Стан гілки",
+    sy_bh_observed_at: "Спостережено", sy_bh_pc: "Стан ПК", sy_bh_backends: "Бекенди синхронізації",
+    sy_bh_bs_match: "збігається", sy_bh_bs_mismatch: "розбіжність", sy_bh_bs_not_configured: "не задано", sy_bh_bs_disabled: "вимкнено", sy_bh_bs_stale: "застаріле", sy_bh_bs_unavailable: "недоступне",
+    sy_bh_pc_unknown: "невідомо", sy_bh_pc_paused: "на паузі", sy_bh_pc_running: "працює", sy_bh_pc_offline: "не в мережі",
+    sy_bh_be_would_pause: "поставило б на паузу", sy_bh_be_pause_requested: "паузу запитано", sy_bh_be_paused: "на паузі",
+    sy_bh_be_partial: "частково", sy_bh_be_failed: "помилка", sy_bh_be_unsupported: "не підтримується", sy_bh_be_unknown: "невідомо",
+  },
+  en: {
+    sy_health: "Project base health",
+    sy_healthSub: "The configured base and the observed server checkout are shown separately from any sync pair state. This is a display only: no base is changed here and no Git command is sent. An empty response implies neither health nor pause.",
+    sy_bh_configured: "Configured base", sy_bh_observed: "Observed checkout", sy_bh_branch_state: "Branch state",
+    sy_bh_observed_at: "Observed at", sy_bh_pc: "PC status", sy_bh_backends: "Sync backends",
+    sy_bh_bs_match: "matches", sy_bh_bs_mismatch: "mismatch", sy_bh_bs_not_configured: "not configured", sy_bh_bs_disabled: "disabled", sy_bh_bs_stale: "stale", sy_bh_bs_unavailable: "unavailable",
+    sy_bh_pc_unknown: "unknown", sy_bh_pc_paused: "paused", sy_bh_pc_running: "running", sy_bh_pc_offline: "offline",
+    sy_bh_be_would_pause: "would pause", sy_bh_be_pause_requested: "pause requested", sy_bh_be_paused: "paused",
+    sy_bh_be_partial: "partial", sy_bh_be_failed: "failed", sy_bh_be_unsupported: "unsupported", sy_bh_be_unknown: "unknown",
   },
 });
 
@@ -281,11 +310,63 @@ function accessHtml(d){
       : "<button type=button class='btn go' data-a=enable>" + esc(t("sy_a_enable")) + "</button>") + "</div>";
 }
 
+// ---------------------------------------------------------------- project base branch & sync health (read-only)
+//
+// An optional `projects_health` of the /api/sync reply, keyed by project, holds the Git automation's
+// configured base and its observed server checkout separately from any sync pair state, each backend's own
+// state, and the PC's client report (design 2026-11-27 "Show health in Studio"). This page only displays
+// it: no base is edited and no pause or resume is issued here (they belong to the policy and sync-guard
+// owners; the browser never issues a checkout or a direct backend command).
+//
+// The two invariants:
+//   1  only an ALLOWLISTED state token renders as a label; any other value - and an absent field - falls
+//      back to `unavailable` (branches) or `unknown` (PC, backends), which never read as healthy or paused.
+//      A state is turned into a dictionary key, so `t()` translating it is the whole guard - a raw token is
+//      never echoed.
+//   2  every piece of text (a project name, a branch, a backend kind) is escaped.
+// A missing or non-object `projects_health` (an older app host, or the response is absent entirely) renders
+// nothing: the section stays empty, which implies neither health nor pause.
+
+const BH_STATES = ["match", "mismatch", "not_configured", "disabled", "stale", "unavailable"];
+const PC_STATES = ["unknown", "paused", "running", "offline"];
+const BACKEND_STATES = ["would_pause", "pause_requested", "paused", "partial", "failed", "unsupported", "unknown"];
+const bhState = v => (typeof v === "string" && BH_STATES.indexOf(v) >= 0) ? v : "unavailable";
+const pcState = v => (typeof v === "string" && PC_STATES.indexOf(v) >= 0) ? v : "unknown";
+const backendState = v => (typeof v === "string" && BACKEND_STATES.indexOf(v) >= 0) ? v : "unknown";
+const hAt = v => (typeof v === "number" && isFinite(v)) ? fmtAt(v * 1000, DATE_TIME) : "";   // observed_at is Unix seconds
+
+function healthHtml(d){
+  const ph = (d && typeof d.projects_health === "object" && !Array.isArray(d.projects_health)) ? d.projects_health : {};
+  const names = Object.keys(ph).sort();
+  if(!names.length) return "";                                                          // absent or empty: nothing, never a healthy/paused default
+  const row = (label, value, cls) => "<dt>" + esc(t(label)) + "</dt><dd" + (cls ? " class=" + cls : "") + ">" + esc(value || t("sy_none")) + "</dd>";
+  const chip = (key) => esc(t(key));
+  return names.map(name => {
+    const h = (typeof ph[name] === "object" && ph[name] !== null) ? ph[name] : {};
+    const backends = Array.isArray(h.backends) ? h.backends : [];
+    const back = backends.map(b => {
+      const one = (typeof b === "object" && b !== null) ? b : {};
+      return "<li><span class=mono>" + esc(one.kind === undefined || one.kind === null ? "" : one.kind) + "</span> · "
+        + chip("sy_bh_be_" + backendState(one.state)) + (hAt(one.observed_at) ? " · " + esc(hAt(one.observed_at)) : "") + "</li>";
+    }).join("");
+    return "<div class=pcard><h2 class=mono>" + esc(name) + "</h2><dl class=kv>"
+      + row("sy_bh_configured", h.configured_branch, "mono")
+      + row("sy_bh_observed", h.observed_branch, "mono")
+      + "<dt>" + esc(t("sy_bh_branch_state")) + "</dt><dd>" + chip("sy_bh_bs_" + bhState(h.branch_state)) + "</dd>"
+      + "<dt>" + esc(t("sy_bh_observed_at")) + "</dt><dd>" + esc(hAt(h.observed_at) || t("sy_none")) + "</dd>"
+      + "<dt>" + esc(t("sy_bh_pc")) + "</dt><dd>" + chip("sy_bh_pc_" + pcState(h.pc_state)) + "</dd>"
+      + "</dl>"
+      + (back ? "<p class=sub>" + esc(t("sy_bh_backends")) + "</p><ul class=mono>" + back + "</ul>" : "")
+      + "</div>";
+  }).join("");
+}
+
 function draw(){
   const d = SY.data || {units: []};
   document.title = t("sy_title") + " · FreeLLM";
   $("h1").textContent = t("sy_title"); $("sub").textContent = t("sy_sub"); $("back").textContent = t("sy_back");
   $("h-units").textContent = t("sy_units"); $("units-sub").textContent = t("sy_unitsSub");
+  $("h-health").textContent = t("sy_health"); $("health-sub").textContent = t("sy_healthSub");
   $("h-pair").textContent = t("sy_pair"); $("pair-sub").textContent = t("sy_pairSub");
   $("l-p-unit").textContent = t("sy_p_unit"); $("l-p-far").textContent = t("sy_p_far"); $("p-go").textContent = t("sy_p_go");
   $("h-backup").textContent = t("sy_backup"); $("h-access").textContent = t("sy_access"); $("access-sub").textContent = t("sy_accessSub");
@@ -303,6 +384,7 @@ function draw(){
       .map(p => "<option>" + esc(p) + "</option>").join("");
   if(!$("backup").contains(document.activeElement)) $("backup").innerHTML = backupHtml(d);
   $("access").innerHTML = accessHtml(d);
+  $("health").innerHTML = healthHtml(d);
 }
 
 async function load(){

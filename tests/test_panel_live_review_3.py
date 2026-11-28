@@ -155,6 +155,7 @@ SENTENCES = {                      # the sentences judge_task() / project_usable
     "resource_failed": "waiting for toolchain flutter344: not ready - the disk floor refuses it: 8.1 GB free, the pack needs 3.0 GB and 15 GB must stay free; the app host retries it",
     "split_person": "the split of the task ended with a person (stage 1: its check runs a.spec.ts, which no step writes): not asked again until the task file changes",
     "split_refused": "its split was refused for its form after every mend (stage 1 touches 5 files (at most 3)): the rig's own limit, asked again when the rig or the brief changes",
+    "base_pin": "its base pin does not confirm its base (the pinned base of poster-gen is not in place (missing: the pinned branch ref refs/heads/base/next is missing) - the operation is held until the checkout is back on base/next): no room is opened until it does",
 }
 
 

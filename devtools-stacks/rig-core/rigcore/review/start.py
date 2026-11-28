@@ -5,10 +5,14 @@ action, the merge button's fallback), the refusals that guard it (`review_refuse
 unchanged head, a red check, a reviewer still due), the reviewer's tree and brief, and the one retry after a round that reached no
 verdict. A static review lands inside `start_reviewer` itself (`landing.land_review_round`) and a void round restarts a reviewer from
 `landing`, so `start` and `landing` import each other; each reaches the other only inside functions."""
+import os
 import time
 
 from rigcore import canvas as _canvas
 from rigcore import common as _common
+import rigcore.common.basebranch as _basebranch
+import rigcore.common.basepin as _basepin
+import rigcore.common.basepingate as _basepingate
 import rigcore.common.cause as _cause
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
@@ -242,6 +246,32 @@ def second_reader_short(cid, row, pick):
     return why
 
 
+def _base_pin_stop(projects):
+    """The base pin's question of a review's start (design 2026-11-27, project base branch and sync health): a
+    review reads a branch AGAINST the project's base, so on a host that opted in (`config.base_pin_enforce`) a
+    pinned project's base must be the confirmed one - the store's pin read fresh, the canonical checkout holding
+    the pinned branch's ref at its exact top level, and the legacy base resolution (the branch the review would
+    actually read against) naming that branch. A refusal names the project and is a gate with no override - the
+    reviewer is not started, nothing else is read. Off (the default): the legacy base resolution runs exactly as
+    before, the store is not read at all. Returns the refusal's words, "" when the review may start."""
+    if not _config.base_pin_enforce():
+        return ""
+    for project in sorted(set(projects or [])):
+        root = os.path.join(_config.projects_root(), project)
+        run = _basepin.probe_runner(root)
+        ok, why, pin = _basepingate.gate(project, root, run)
+        if not ok:
+            return why
+        if pin:
+            # the branch the review would read against (the legacy rule, asked through the same runner - one
+            # execution context): a pinned project's review never runs on a base the pin does not confirm, and
+            # a base the resolution could not name is a refusal, never a guessed "master"
+            ok, why = _basepingate.target_check(project, _basebranch.working_base(run), pin)
+            if not ok:
+                return why
+    return ""
+
+
 def start_reviewer(cid, projects, branch, title=None):
     """Create a separate reviewer conversation over a finished branch. Returns its id or None.
 
@@ -268,6 +298,23 @@ def start_reviewer(cid, projects, branch, title=None):
     stop = review_refused(cid, projects, branch)
     if stop:
         _common.log("review:", "%s: not starting a new reviewer - %s" % (str(cid)[:8], stop))
+        return None
+    # the base pin's gate: a pinned project's review reads against its confirmed base - before any lane pick,
+    # static read or room creation, so a refused start leaves the record as it was (the note below is the only
+    # thing it writes)
+    stop = _base_pin_stop(projects)
+    if stop:
+        _common.log("review:", "%s: not starting a new reviewer - base pin: %s" % (str(cid)[:8], stop))
+        try:
+            fresh = _records.recall_goal(cid) or {}
+            if fresh.get("base_pin_refused") != stop:
+                fresh["base_pin_refused"] = stop
+                _records.save_goal(cid, fresh)
+                text = _i18n.t("review.basepin.not_started", why=stop, branch=branch)
+                if not _notify.card_note(cid, text):
+                    _notify.say_conv(cid, text)
+        except Exception as e:                                        # noqa: BLE001
+            _common.log("review:", "could not tell about the base pin: %s" % str(e)[:80])
         return None
     row = _records.recall_goal(cid) or {}
     # The head THIS round reads. The verdict binds to it, not to whatever the branch is when the reviewer finishes

@@ -36,6 +36,14 @@
 .pset select:disabled{color:var(--dim);border-style:dashed}
 @media (pointer:coarse),(max-width:720px){.pset input[type=number],.pset select{min-height:44px}}   /* the priority box was 70x30 under a thumb */
 .pset .hint{flex:1 1 100%;margin:0}
+/* The base-branch section of the project's settings fold (a project's pinned base, POST /api/base-pin):
+   under the automation box, the same control styling as it. */
+.bb{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-4);align-items:center;padding:var(--s-3) 0 var(--s-1)}
+.bb .sub{flex:1 1 100%;margin:0;overflow-wrap:anywhere}   /* a branch name may be one long slug: wrap it, do not push the page wider */
+.bb label{display:flex;align-items:center;gap:var(--s-2);font-size:var(--fs-sm);color:var(--dim)}
+.bb select{background:var(--bg);color:var(--ink);border:1px solid var(--border-ctl);border-radius:var(--r-md);padding:var(--s-1) var(--s-2)}
+.bb select:disabled{color:var(--dim);border-style:dashed}
+@media (pointer:coarse),(max-width:720px){.bb select{min-height:44px}}
 .trow{position:relative;display:grid;grid-template-columns:200px minmax(0,1fr) auto;gap:2px var(--s-4);align-items:start;padding:var(--s-2) 0;border-top:1px solid var(--line);min-height:46px}
 .tl>.trow:first-child{border-top:0}
 .trow.d1{padding-left:var(--s-6)}
@@ -102,6 +110,11 @@ addDict({
     pol_askMerge: "Кімнати проєкту {project} зливатимуться самі, без рішення в панелі. Увімкнути?",
     pol_askSafe: "Позначити {project} як «безпечно паралельно»? Друга й третя кімнати працюватимуть одночасно, коли їхні задачі не перетинаються файлами, а npm install у спільний node_modules буде заборонено: залежності ставить rig.",
     pol_done: "{project}: збережено", pol_fail: "Не збережено: сервер відхилив зміну.",
+    bb_title: "Базова гілка", bb_pinned: "Закріплено: {branch} (ревізія {rev})", bb_unpinned: "Не закріплено: діє звичайне визначення бази (ревізія {rev})",
+    bb_pick: "Гілка", bb_apply: "закріпити", bb_willpin: "Буде закріплено: {branch} ({sha})", bb_local: "джерело дивиться на іншу голову",
+    bb_gate: "Виконання закріплення вимкнено (BASE_PIN_ENFORCE): показати можна, закріпити — ні.",
+    bb_ask: "Закріпити базу проєкту на {branch}? Нові кімнати проєкту розпочинатимуться від цієї гілки, доки закріплення не змінять.",
+    bb_ok: "{project}: базу закріплено на {branch}", bb_fail: "Не прочитано: {e}", bb_loading: "читаю…",
     at_title: "Нова задача", at_project: "Проєкт", at_name: "Назва (стане id)", at_goal: "Мета", at_accept: "Приймання (одне речення, яке можна перевірити)",
     at_sev: "Важливість", at_parent: "Батьківська задача (необов'язково)", at_dep: "Залежить від (необов'язково)", at_queue: "одразу в чергу", at_none: "—",
     sev_critical: "критична", sev_minor: "дрібна", sev_moderate: "помірна", sev_major: "велика",
@@ -124,6 +137,11 @@ addDict({
     pol_askMerge: "Project {project}'s rooms will merge themselves, with no decision in the panel. Turn it on?",
     pol_askSafe: "Mark {project} as parallel-safe? A second and third room will work at once when their tasks do not overlap in files, and npm install into the shared node_modules is refused: the rig installs the dependencies.",
     pol_done: "{project}: saved", pol_fail: "Not saved: the server refused the change.",
+    bb_title: "Base branch", bb_pinned: "Pinned: {branch} (revision {rev})", bb_unpinned: "Not pinned: the ordinary base resolution stands (revision {rev})",
+    bb_pick: "Branch", bb_apply: "pin", bb_willpin: "Will be pinned: {branch} ({sha})", bb_local: "the source points elsewhere",
+    bb_gate: "Pinning is off (BASE_PIN_ENFORCE): it can be shown, not set.",
+    bb_ask: "Pin the project's base to {branch}? New rooms of the project will start from this branch until the pin changes.",
+    bb_ok: "{project}: the base is pinned to {branch}", bb_fail: "Could not read: {e}", bb_loading: "reading…",
     at_title: "New task", at_project: "Project", at_name: "Title (becomes the id)", at_goal: "Goal", at_accept: "Acceptance (one checkable sentence)",
     at_sev: "Severity", at_parent: "Parent task (optional)", at_dep: "Depends on (optional)", at_queue: "queue it now", at_none: "—",
     sev_critical: "critical", sev_minor: "minor", sev_moderate: "moderate", sev_major: "major",
@@ -132,7 +150,7 @@ addDict({
   },
 });
 
-const PJ = {data: null, policy: {}, names: [], open: new Set(), proposed: {}};     // `open`: the rows and folds the owner has open, kept across a redraw
+const PJ = {data: null, policy: {}, names: [], open: new Set(), proposed: {}, basepin: {}};     // `open`: the rows and folds the owner has open, kept across a redraw
 const PLACE = {y: null, target: "", done: false};                      // where the owner was: restored once, after the first draw
 const list = $("list");
 const emptiesList = $("empties-list");
@@ -173,7 +191,37 @@ function policyHtml(project){
     flagHtml("parallel_safe", !!p.parallel_safe) +
     flagHtml("review_fixes", p.review_fixes !== false) +
     "<label title='" + esc(t("pol_prio_hint")) + "'>" + esc(t("pol_prio")) + " <input type=number step=1 min=-1000 max=1000 data-pf=priority data-was='" + esc(p.priority || 0) + "' value='" + esc(p.priority || 0) + "'></label>" +
-    "<p class='sub hint'>" + esc(t("pol_hint")) + " " + esc(t("pol_prio_hint")) + " " + esc(t("pol_fixes_hint")) + "</p></div></details>";
+    "<p class='sub hint'>" + esc(t("pol_hint")) + " " + esc(t("pol_prio_hint")) + " " + esc(t("pol_fixes_hint")) + "</p></div>" + baseBranchHtml(project) + "</details>";
+}
+
+// A project's base branch (POST /api/base-pin, rigcore.panel.basepinsel): the pinned base with its revision, the exact
+// local heads the app host attested, and the branch the owner is considering. The preview is the only read (an empty ref
+// previews the project as it stands: the heads, the pin, no branch chosen), and the pin is the only write - it applies the
+// preview the select just made, with the digest that preview carried, after the owner's confirm. The data is read when the
+// owner opens the settings fold; a refusal (no host key, an unreadable store, a room still open) is its own sentence.
+function baseBranchHtml(project){
+  const b = PJ.basepin[project];
+  const head = "<p class=sub>" + esc(t("bb_title")) + "</p>";
+  if(!b || b.state === "loading") return "<div class=bb data-bb='" + esc(project) + "'>" + head +
+    "<p class=sub data-bb-line>" + esc(t("bb_loading")) + "</p></div>";
+  if(b.state === "fail") return "<div class=bb data-bb='" + esc(project) + "'>" + head +
+    "<p class='sub err' data-bb-line>" + esc(b.error || t("bb_fail", {e: "?"})) + "</p></div>";
+  const pinned = b.pin && b.pin.state === "pinned";
+  const options = Object.keys(b.heads || {}).sort().map(name =>
+    "<option value='" + esc(name) + "'" + (b.sel && b.sel.name === name ? " selected" : pinned && b.pin.branch === name ? " selected" : "") + ">" + esc(name) + "</option>").join("");
+  const state = pinned ? t("bb_pinned", {branch: b.pin.branch, rev: b.pin.revision}) : t("bb_unpinned", {rev: b.pin.revision});
+  let sel = "";
+  if(b.sel) sel = b.sel.err ? "<span class=t-bad>" + esc(b.sel.err) + "</span>"
+    : esc(t("bb_willpin", {branch: b.sel.name, sha: String(b.sel.sha || "").slice(0, 8)})) + (b.sel.onSource === false ? " · " + esc(t("bb_local")) : "");
+  else if(b.busy) sel = esc(t("bb_loading"));
+  const off = !b.enforced;
+  return "<div class=bb data-bb='" + esc(project) + "'>" + head +
+    "<p class=sub data-bb-line>" + esc(state) + "</p>" +
+    "<label>" + esc(t("bb_pick")) + " <select data-bb-select" + (off || b.busy ? " disabled" : "") + ">" + options + "</select></label>" +
+    "<button type=button class=btn data-bb-apply" + (off || !b.sel || b.sel.err || b.busy ? " disabled" : "") + ">" + esc(t("bb_apply")) + "</button>" +
+    (sel ? "<p class=sub data-bb-sel>" + sel + "</p>" : "") +
+    (off ? "<p class=sub data-bb-gate>" + esc(t("bb_gate")) + "</p>" : "") +
+    "</div>";
 }
 
 function taskHtml(p, k){
@@ -278,7 +326,12 @@ function restorePlace(){
 }
 document.body.addEventListener("toggle", event => {
   const key = event.target.dataset && event.target.dataset.o;
-  if(key) event.target.open ? PJ.open.add(key) : PJ.open.delete(key);
+  if(key){
+    event.target.open ? PJ.open.add(key) : PJ.open.delete(key);
+    // the settings fold is the base branch's door: opening it reads the preview fresh (a read-only preview;
+    // a refusal - no host key, an unreadable store - is shown as its sentence)
+    if(event.target.open && key.slice(-4) === ":set") loadBasePin(String(key).slice(0, -4), true);
+  }
   if(PLACE.done) keepPlace();
 }, true);
 document.body.addEventListener("click", event => { if(event.target.closest("a")) keepPlace(); }, true);
@@ -325,6 +378,65 @@ document.body.addEventListener("change", event => {
 document.body.addEventListener("click", event => {
   const el = event.target.closest("button[data-pf]");
   if(el) setPolicy(el, el.getAttribute("aria-pressed") !== "true");
+});
+
+// ---------------------------------------------------------------- the project's base branch (POST /api/base-pin)
+async function loadBasePin(project, force){
+  const b = PJ.basepin[project];
+  if((b && b.state === "loading") || (b && b.state === "ok" && !force)) return;
+  PJ.basepin[project] = {state: "loading"};
+  draw();
+  try{
+    const d = await post("/api/base-pin", {action: "preview", project, ref: ""});
+    PJ.basepin[project] = d.ok
+      ? {state: "ok", pin: d.preview.pin, heads: d.preview.heads, digest: d.preview.digest, enforced: !!d.enforced, sel: null}
+      : {state: "fail", error: d.error || d.code || ""};
+  } catch(error){
+    PJ.basepin[project] = {state: "fail", error: t("bb_fail", {e: String(error)})};
+  }
+  draw();
+}
+async function selectBaseBranch(project, name){
+  const b = PJ.basepin[project];
+  if(!b || b.state !== "ok" || !b.enforced || b.busy) return;
+  b.busy = true; draw();
+  try{
+    const d = await post("/api/base-pin", {action: "preview", project, ref: name});
+    b.sel = d.ok && d.preview.chosen
+      ? {name: d.preview.chosen.name, sha: d.preview.chosen.sha, onSource: d.preview.chosen.on_source, digest: d.preview.digest}
+      : {name, err: d.error || d.code || ""};
+  } catch(error){
+    b.sel = {name, err: t("bb_fail", {e: String(error)})};
+  }
+  b.busy = false; draw();
+}
+async function applyBaseBranch(project){
+  const b = PJ.basepin[project];
+  if(!b || b.state !== "ok" || !b.enforced || !b.sel || b.sel.err || b.busy) return;
+  const yes = await ask({action: t("bb_apply"), target: project, what: t("bb_ask", {branch: b.sel.name})});
+  if(!yes) return;
+  b.busy = true; draw();
+  try{
+    const d = await post("/api/base-pin", {action: "apply", project, ref: b.sel.name, digest: b.sel.digest});
+    if(d.ok){
+      toast(t("bb_ok", {project, branch: d.branch}));
+      loadBasePin(project, true);                       // the receipt moved (the revision did): re-read it
+    } else {
+      toast(d.error || d.code || "", "bad");
+      b.busy = false; draw();
+    }
+  } catch(error){
+    toast(t("bb_fail", {e: String(error)}), "bad");
+    b.busy = false; draw();
+  }
+}
+document.body.addEventListener("change", event => {
+  const el = event.target.closest("select[data-bb-select]");
+  if(el) selectBaseBranch(el.closest("[data-bb]").dataset.bb, el.value);
+});
+document.body.addEventListener("click", event => {
+  const el = event.target.closest("button[data-bb-apply]");
+  if(el && !el.disabled) applyBaseBranch(el.closest("[data-bb]").dataset.bb);
 });
 
 // ---------------------------------------------------------------- a new task

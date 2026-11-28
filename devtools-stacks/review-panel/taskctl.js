@@ -35,6 +35,7 @@ addDict({
     tc_how: "Скільки", tc_for_hours: "на кілька годин (до 72)", tc_until_resume: "доки я не відновлю",
     tc_held_open: "пауза без строку", tc_held_until: "пауза до {when}", tc_paused_open: "{target}: на паузі, доки ти не відновиш.",
     tc_np_btn: "новий проєкт", tc_np_title: "Новий проєкт", tc_np_name: "Назва (одне слово: a-z 0-9 . _ @ -)",
+    tc_np_initbranch: "Початкова гілка (не заповнено: main)",
     tc_np_hint: "Тека створюється просто в корені проєктів; поза ним нічого не створюється й не клонується. Назва, що вже є, відхиляється.",
     tc_np_preview: "переглянути", tc_np_create: "створити", tc_np_path: "Буде створено", tc_np_files: "Файли: {files}",
     tc_np_git: "git init, гілка {branch}, перший коміт; нічого не відправляється.", tc_np_auto: "Автоматизація проєкту вимкнена, поки її не ввімкнено в налаштуваннях проєкту.",
@@ -105,6 +106,7 @@ addDict({
     tc_how: "How long", tc_for_hours: "for a number of hours (at most 72)", tc_until_resume: "until I resume",
     tc_held_open: "paused, no end", tc_held_until: "paused until {when}", tc_paused_open: "{target}: paused until you resume it.",
     tc_np_btn: "new project", tc_np_title: "New project", tc_np_name: "Name (one word: a-z 0-9 . _ @ -)",
+    tc_np_initbranch: "Initial branch (empty: main)",
     tc_np_hint: "The folder is made directly in the projects root; nothing is created or cloned outside it. A name that already exists is refused.",
     tc_np_preview: "preview", tc_np_create: "create", tc_np_path: "Will be created", tc_np_files: "Files: {files}",
     tc_np_git: "git init, branch {branch}, a first commit; nothing is pushed.", tc_np_auto: "The project's automation is off until it is switched on in the project's settings.",
@@ -390,21 +392,30 @@ const TaskCtl = (() => {
   // ------------------------------------------------------------ a new project: preview, then confirm
   function newProject(opts){
     const box = modal(t("tc_np_title"));
+    let gen = 0;
+    // The preview generation: every edit of the form and every close bumps it, so a reply to a preview of a
+    // superseded plan is discarded instead of drawn (and instead of offering an adopt), and a late confirm never
+    // acts on a form that has moved on.
+    box.el.addEventListener("close", () => { gen++; });
     const text = (id, key, extra) => "<label class=f for=tc-np-" + id + ">" + esc(t(key)) + "</label><input id=tc-np-" + id + " data-f=" + id +
       " autocomplete=off autocapitalize=none spellcheck=false " + (extra || "type=text") + ">";
     box.body("<label class=f for=tc-np-name>" + esc(t("tc_np_name")) + "</label><input type=text id=tc-np-name data-f=name maxlength=41 autocomplete=off autocapitalize=none spellcheck=false placeholder='shop-api'>" +
       "<label class=f for=tc-np-source>" + esc(t("tc_np_source")) + "</label><select id=tc-np-source data-f=source><option value=empty>" + esc(t("tc_np_src_empty")) +
       "</option><option value=git>" + esc(t("tc_np_src_git")) + "</option><option value=storage>" + esc(t("tc_np_src_storage")) + "</option></select>" +
+      "<div data-local>" + text("initbranch", "tc_np_initbranch", "type=text placeholder='release/2026'") + "</div>" +
       "<div data-git hidden>" + text("url", "tc_np_url", "type=url placeholder='https://github.com/owner/repo.git'") + text("branch", "tc_np_branch") +
       text("user", "tc_np_user") + (location.protocol === "https:" ? text("token", "tc_np_token", "type=password") : "<p class=sub>" + esc(t("tc_np_token_https")) + "</p>") + "</div>" +
       "<div data-storage hidden>" + text("remote", "tc_np_remote", "type=text placeholder='gdrive'") + text("path", "tc_np_rpath", "type=text placeholder='work/shop-api'") + "</div>" +
       "<p class=sub>" + esc(t("tc_np_hint")) + "</p><div data-plan></div>");
-    const name = box.f("name"), slot = box.el.querySelector("[data-plan]"), source = box.f("source"), gitBox = box.el.querySelector("[data-git]");
+    const name = box.f("name"), slot = box.el.querySelector("[data-plan]"), source = box.f("source"), gitBox = box.el.querySelector("[data-git]"),
+      localBox = box.el.querySelector("[data-local]");
     const gitFields = () => ({url: box.f("url").value.trim(), branch: box.f("branch").value.trim(), user: box.f("user").value.trim()});
     // From git: preview what is cloned where, then the app host clones it (a token, when given, goes once to its credential store, never into the URL).
     async function clonePreview(){
+      const seen = gen;
       box.say(esc(t("tc_loading")), true);
       const reply = await call("clone-preview", gitFields());
+      if(seen !== gen) return;      // the form changed (or closed) while the preview was in flight: the reply is for another plan
       if(!reply.ok) return box.say(said(reply));
       const plan = reply.plan;
       slot.innerHTML = "<p class=what>" + esc(t("tc_np_path")) + ": <span class=target>" + esc(plan.path) + "</span></p><ul class=plan>" +
@@ -415,6 +426,7 @@ const TaskCtl = (() => {
         box.say(esc(t("tc_np_cloning")), true);
         const token = box.f("token") ? box.f("token").value : "";
         const made = await call("clone", Object.assign(gitFields(), {confirm: plan.digest}, token ? {token} : {}));
+        if(seen !== gen) return;
         if(box.f("token")) box.f("token").value = "";
         if(!made.ok) return box.say(said(made));
         box.close();
@@ -424,9 +436,15 @@ const TaskCtl = (() => {
     // From a storage: preview (the app host's size check), then the project is made and its first pull starts there.
     const storeBox = box.el.querySelector("[data-storage]");
     const storeFields = () => ({remote: box.f("remote").value.trim(), path: box.f("path").value.trim()});
+    // The initial branch of the LOCAL repository: sent only with a local preview/create, and only when named - an empty field is the
+    // server's own default (`main`), so a form that never touches it keeps sending the old shape. Clone, adopt and copy never see it:
+    // their `branch` (a clone's) is the git box's own field.
+    const localFields = () => { const branch = box.f("initbranch").value.trim(); return branch ? {branch} : {}; };
     async function copyPreview(){
+      const seen = gen;
       box.say(esc(t("tc_loading")), true);
       const reply = await call("copy-preview", storeFields());
+      if(seen !== gen) return;
       if(!reply.ok) return box.say(said(reply));
       const plan = reply.plan;
       slot.innerHTML = "<p class=what>" + esc(t("tc_np_path")) + ": <span class=target>" + esc(plan.path) + "</span></p><ul class=plan><li>" +
@@ -435,15 +453,18 @@ const TaskCtl = (() => {
       box.acts([{label: t("tc_cancel"), run: box.close}, {label: t("tc_np_copy"), cls: "go", run: async () => {
         box.say(esc(t("tc_loading")), true);
         const made = await call("copy", Object.assign(storeFields(), {confirm: plan.digest}));
+        if(seen !== gen) return;
         if(!made.ok) return box.say(said(made));
         box.close();
         done(opts, made.sentence || t("tc_np_done", {name: made.name}));
       }}]);
     }
-    source.onchange = () => { gitBox.hidden = source.value !== "git"; storeBox.hidden = source.value !== "storage"; ask1(); };
+    source.onchange = () => { gitBox.hidden = source.value !== "git"; storeBox.hidden = source.value !== "storage"; localBox.hidden = source.value !== "empty"; ask1(); };
     gitBox.addEventListener("input", () => ask1());
     storeBox.addEventListener("input", () => ask1());
+    localBox.addEventListener("input", () => ask1());    // the branch is in the plan's digest: a new name is another plan
     const ask1 = () => {
+      gen++;
       slot.innerHTML = "";
       box.say("", true);
       box.acts([{label: t("tc_cancel"), run: box.close}, {label: t("tc_np_preview"), cls: "go", run: preview}]);
@@ -454,7 +475,9 @@ const TaskCtl = (() => {
     }
     // A name that is a folder already: the same form takes it in (adopt) - only what is missing is added, as one commit, never a push.
     async function adopt(){
+      const seen = gen;
       const reply = await call("adopt-preview");
+      if(seen !== gen) return;
       if(!reply.ok) return box.say(said(reply));
       const plan = reply.plan, adds = Object.keys(plan.add).map(f => "<li>" + esc(t("tc_ad_add", {file: f, lines: plan.add[f].join(" ")})) + "</li>").join("");
       slot.innerHTML = "<p class=what>" + esc(t("tc_ad_exists", {name: plan.name})) + " <span class=target>" + esc(plan.path) + "</span></p><ul class=plan>" +
@@ -463,6 +486,7 @@ const TaskCtl = (() => {
       box.acts([{label: t("tc_cancel"), run: box.close}].concat(plan.nothing ? [] : [{label: t("tc_ad_go"), cls: "go", run: async () => {
         box.say(esc(t("tc_loading")), true);
         const made = await call("adopt", {confirm: plan.digest});
+        if(seen !== gen) return;
         if(!made.ok) return box.say(said(made));
         box.close();
         done(opts, t(made.commit ? "tc_ad_done" : "tc_ad_same", {name: made.name}));
@@ -471,8 +495,11 @@ const TaskCtl = (() => {
     async function preview(){
       if(source.value === "git") return clonePreview();
       if(source.value === "storage") return copyPreview();
+      const seen = gen;
       box.say(esc(t("tc_loading")), true);
-      const reply = await call("preview");
+      const fields = localFields();
+      const reply = await call("preview", fields);
+      if(seen !== gen) return;      // the form changed (or closed) while the preview was in flight: the reply is for another plan
       if(!reply.ok && reply.code === "exists") return adopt();
       if(!reply.ok) return box.say(said(reply));
       const plan = reply.plan;
@@ -483,7 +510,8 @@ const TaskCtl = (() => {
       box.say("", true);
       box.acts([{label: t("tc_cancel"), run: box.close}, {label: t("tc_np_create"), cls: "go", run: async () => {
         box.say(esc(t("tc_loading")), true);
-        const made = await call("create", {confirm: plan.digest});
+        const made = await call("create", Object.assign({confirm: plan.digest}, fields));
+        if(seen !== gen) return;
         if(!made.ok) return box.say(said(made));
         box.close();
         done(opts, t("tc_np_done", {name: made.name}));

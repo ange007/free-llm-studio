@@ -142,6 +142,26 @@ def view_roots():
     return tuple(out)
 
 
+# ---------------------------------------------------------------- the base pin's enforcement (design 2026-11-27, project base branch and sync health)
+#
+# An explicit, host-owned opt-in for the panel dispatch's base pin gate (`rigcore.panel.dispatching`'s
+# `_base_pin_check` / `_base_pin_preflight`). Off by default: a fresh rig, and every host that leaves the key
+# unset, dispatches on the legacy base resolution exactly as before - even with a missing or corrupt settings
+# store. Its value comes from the operator config only (the environment, then `/etc/rig.conf`, then the
+# default) and is never read from, or inferred off, the settings store: a store that is missing or corrupt can
+# neither switch the gate off on a host that opted in, nor switch it on. Read at call time, so a rig.conf edit
+# (or a test) turns it on and off without a restart.
+BASE_PIN_ENFORCE_NAME = "BASE_PIN_ENFORCE"
+BASE_PIN_ENFORCE_ON = ("1", "on", "yes", "true")
+
+
+def base_pin_enforce():
+    """Whether dispatch enforces a project's pinned base before the first destructive step of a dispatch.
+    Opt-in: unset, empty or any value other than 1/on/yes/true (case-insensitive) is off - the default.
+    Read through the one reader above, at call time, from operator config only (never the settings store)."""
+    return rig_setting(BASE_PIN_ENFORCE_NAME, "off").strip().lower() in BASE_PIN_ENFORCE_ON
+
+
 def kit_dir():
     """The name of the rig's own repository directory under the projects root (`KIT_DIR`)."""
     return rig_setting("KIT_DIR", "free-llm-studio")

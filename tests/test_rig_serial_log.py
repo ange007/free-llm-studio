@@ -1,6 +1,7 @@
 """docs/research/2026-10-13-vm105-recovery.md: rig-serial-log turns the serial socket into a timestamped, rotated file."""
 import os
 import socket
+import tempfile
 import threading
 
 import conftest
@@ -32,21 +33,22 @@ def test_sink_rotates_and_keeps_a_bounded_number_of_files(tmp_path):
 
 def test_pump_writes_what_a_socket_sends_and_marks_open_and_close(tmp_path):
     mod = _load()
-    path = str(tmp_path / "s.sock")
-    srv = socket.socket(socket.AF_UNIX)
-    srv.bind(path)
-    srv.listen(1)
+    # AF_UNIX has a short path limit; the runner's per-test directory can exceed it.
+    with tempfile.TemporaryDirectory(prefix="tmp-rig-serial-") as folder, socket.socket(socket.AF_UNIX) as srv:
+        path = os.path.join(folder, "s.sock")
+        srv.bind(path)
+        srv.listen(1)
 
-    def serve():
-        conn, _ = srv.accept()
-        conn.sendall(b"Linux version 6.12\r\nKernel panic - not syncing\r\n")
-        conn.close()
+        def serve():
+            conn, _ = srv.accept()
+            with conn:
+                conn.sendall(b"Linux version 6.12\r\nKernel panic - not syncing\r\n")
 
-    thread = threading.Thread(target=serve)
-    thread.start()
-    sink = mod.Sink(str(tmp_path / "log" / "vm105.log"))
-    mod.pump(path, sink)
-    thread.join()
+        thread = threading.Thread(target=serve)
+        thread.start()
+        sink = mod.Sink(str(tmp_path / "log" / "vm105.log"))
+        mod.pump(path, sink)
+        thread.join()
     text = open(tmp_path / "log" / "vm105.log").read()
     assert "serial opened" in text and "Linux version 6.12" in text and "Kernel panic" in text
     assert text.rstrip().endswith("serial closed ---")

@@ -27,7 +27,7 @@ import rigcore.panel.roomguard as _roomguard
 import rigcore.panel.worktrees as _worktrees
 from rigcore import _legacy_panel
 
-GATES = ("paused", "task", "hold", "ticked", "check", "room", "preflight")     # the order `dispatch_task` asks them in (its later gates only refuse a broken host)
+GATES = ("paused", "task", "basepin", "hold", "ticked", "check", "room", "preflight")     # the order `dispatch_task` asks them in (its later gates only refuse a broken host)
 OVERRIDES = ("clear", "owner")
 
 
@@ -57,6 +57,13 @@ def gates(project, task):
     out.append(_gate("task", "" if row else "no open task file %s in %s" % (task, project)))
     if not row:
         return out
+    # The project's base pin: the same read-only question `dispatch_task` asks before its first destructive step
+    # (`_base_pin_check`), so a pinned project whose base the fresh probe cannot confirm is shown here, before
+    # the click, not only as the click's refusal. On a host without the opt-in (`config.base_pin_enforce` off, the
+    # default) that one question answers ok before the store is read, and the preview and the dispatch both let
+    # the legacy resolution run - the two cannot disagree about this gate.
+    base = _dispatching._base_pin_check(project)
+    out.append(_gate("basepin", base["why"]))
     kind, why = _pageactions.task_dispatch_hold_detail(project, task)
     out.append(_gate("hold", why, kind=kind))
     out.append(_gate("ticked", "every box in that file is ticked - it wants a verdict, not a room" if row.get("boxes") and not row.get("todo") else ""))

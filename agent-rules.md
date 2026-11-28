@@ -20,9 +20,33 @@ this file is the inventory plus the verbatim prompt text.
   branches) is removed when it ends, also when it fails (`trap 'rm -rf "$T"' EXIT`), and any configuration changed
   for the task is restored.
 - **Test only what the change touches.** Run the task's check and the tests of the files you changed, plus their direct
-  callers' tests and the quick guard checks (ratchets, lint) - not the whole suite. The whole suite is for a global change
-  only (a shared module used everywhere, a dependency or pin bump, integration of many branches). Your report says which
-  tests ran and why that set is enough.
+   callers' tests and quick guard checks (ratchets, lint). Use a unique `rig/slot-test` slot per worker. Run interface
+   scenarios after integration. Reserve `--affected` and full suites for the integrated release candidate unless the
+   coordinator explicitly requests a broader check. A disconnected run without a verdict is unknown; verify it is no
+   longer running before retrying. Report exact commands and results without waiting for broad checks.
+- **Prove a regression.** Name the concrete failure each test catches. For a fix, show the failure on the old
+  behavior and the pass after the fix. Prefer normal entry points and observable outcomes; a blocked write must also
+  prove that state and external actions are unchanged. Mock external boundaries, not the implementation under test.
+  Reuse existing coverage unless another tier catches a distinct failure. Use explicit synchronization for race tests.
+  Extend the closest test for the same contract; mechanical edits or sufficient coverage need no new test.
+  Keep deployment-only probes temporary. If a probe finds a product defect, isolate it in a durable regression
+  and include it in the normal test checks. Assert log text only when it is part of the contract.
+
+Coordinators give each worker one deliverable, explicit file ownership, acceptance checks and shared interfaces.
+Run independent work in separate worktrees; a delayed worker blocks only its dependants. Resume from existing edits
+after a timeout instead of starting a duplicate worker. Collect blocking findings into one review and keep minor
+observations separate. Pass large briefs and attachments as versioned materials accessible in the worker's session.
+
+## Independent review in two stages
+
+Start with a fresh reviewer of comparable capability, preferably from a different available model family.
+Give it the task, acceptance criteria, exact diff or artifact, relevant paths and test evidence, without
+the author's conversation history. Select by capability and availability across providers, within the
+project's spending policy.
+
+Ask a stronger reviewer only on request or for significant risk, conflicting findings or an unresolved
+decision. Give it the narrowed questions, findings and evidence with exact references. It checks those
+findings against primary sources and can open further material rather than redoing the whole review.
 
 
 ## Where each piece lives

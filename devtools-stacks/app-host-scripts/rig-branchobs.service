@@ -1,0 +1,10 @@
+[Unit]
+Description=The branch observer: a bounded read-only pass over the registered projects' trees, the readings into the sync state (rig-projects branchobs tick; projbranch)
+# The pass verifies a checkout and records what it verified: a project it cannot verify is absent, never guessed. It runs no write.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-projects branchobs tick
+TimeoutStartSec=3min
+Nice=10
+IOSchedulingClass=idle

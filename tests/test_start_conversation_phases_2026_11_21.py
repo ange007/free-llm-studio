@@ -2,6 +2,8 @@
 way `rigcore/loop.py` cut `events_loop`. Each phase holds the statements of its block unchanged; these tests pin that the phases exist, that
 `start_conversation` keeps only the lines that join them, and that a phase called with stubs answers what the block answered."""
 import ast
+import contextlib
+import json
 import os
 import uuid
 
@@ -147,6 +149,157 @@ def test_the_canvas_room_phase_drops_a_room_whose_key_was_refused_and_queues_a_n
     assert queued == [(("x", "t", ["p"], None, "no key"), {"task": "p-1"})]
 
 
+def _record_of(dispatch, cid):
+    """The room's goal record under the bridge's own snap dir, or None."""
+    path = dispatch._records.goal_path(cid, str(dispatch._config.SNAP_DIR))
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def test_the_mark_stands_on_the_record_before_the_canvas_is_asked(dispatch, monkeypatch):
+    # The dispatch race the reservation closes: between a start's decision and the canvas's answer the room
+    # is invisible to both census legs, and a base pin could move into exactly that gap - under a room that
+    # was already being built. So the mark stands on the record BEFORE the create is asked; with the gate
+    # off (the default) it carries no pin facts.
+    seen = []
+
+    def create_room(spec):
+        seen.append(_record_of(dispatch, spec.room_cid))
+        return {"id": spec.room_cid, "rig_profile_id": "prof"}
+    d = _to_the_create(dispatch, monkeypatch, task="p-1")
+    monkeypatch.setattr(dispatch, "create_room", create_room)
+    assert dispatch._create_canvas_room(d) is d
+    assert seen and seen[0] is not None and seen[0].get("base_pin_reservation") == {"p": None}, seen
+
+
+def test_the_gate_on_reserve_carries_the_pin_the_store_confirms(dispatch, monkeypatch, tmp_path):
+    import rigcore.common.basepinstore as store
+    conftest.registry().write({"theme": "dark"}, "bootstrap")
+    monkeypatch.setattr(dispatch._config, "base_pin_enforce", lambda: True)
+    monkeypatch.setenv("PROJECTS_ROOT", str(tmp_path / "projects"))
+    assert store.pin("p", "base", 0) == ("", 1)
+    d = _to_the_create(dispatch, monkeypatch, task="p-1")
+    assert dispatch._create_canvas_room(d) is d
+    assert _record_of(dispatch, CID)["base_pin_reservation"] == {"p": {"branch": "base", "revision": 1}}
+
+
+def test_a_start_over_a_policy_that_cannot_be_read_is_refused_before_the_record(dispatch, monkeypatch, tmp_path):
+    import rigcore.common.basepinstore as store
+    monkeypatch.setattr(dispatch._config, "base_pin_enforce", lambda: True)
+    monkeypatch.setenv("PROJECTS_ROOT", str(tmp_path / "projects"))
+    monkeypatch.setattr(store, "read_pin", lambda project: (store.UNREADABLE, None))
+    asked, queued = [], []
+    monkeypatch.setattr(dispatch, "create_room", lambda spec: asked.append(spec) or {"id": spec.room_cid})
+    monkeypatch.setattr(dispatch, "queue_task", lambda *a, **kw: queued.append((a, kw)))
+    d = _to_the_create(dispatch, monkeypatch, task="p-1")
+    assert dispatch._create_canvas_room(d) is None
+    assert "could not be reserved" in dispatch.NO_PLACE[0], dispatch.NO_PLACE
+    assert asked == [], "the canvas is not asked over a pin nobody read"
+    assert queued and queued[0][1].get("task") == "p-1"
+    assert _record_of(dispatch, CID) is None, "a refusal before the record leaves no mark to hold the way"
+
+
+def test_a_mark_the_record_would_not_take_refuses_the_start(dispatch, monkeypatch, tmp_path):
+    # The mark is the safety: a record that would not take it leaves the room invisible to the census for the
+    # whole gap between the decision and the canvas's answer - so under enforcement the start is refused
+    # before the canvas is asked, not made as a room nobody can see.
+    import rigcore.common.basepinstore as store
+    monkeypatch.setattr(dispatch._config, "base_pin_enforce", lambda: True)
+    monkeypatch.setenv("PROJECTS_ROOT", str(tmp_path / "projects"))
+    monkeypatch.setattr(store, "read_pin", lambda project: (store.UNPINNED, {"project": project, "revision": 0}))
+    monkeypatch.setattr(dispatch._records, "base_pin_reserve_room", lambda cid, facts: False)
+    asked, queued = [], []
+    monkeypatch.setattr(dispatch, "create_room", lambda spec: asked.append(spec) or {"id": spec.room_cid})
+    monkeypatch.setattr(dispatch, "queue_task", lambda *a, **kw: queued.append((a, kw)))
+    d = _to_the_create(dispatch, monkeypatch, task="p-1")
+    assert dispatch._create_canvas_room(d) is None
+    assert "could not be reserved" in dispatch.NO_PLACE[0] and "would not take the mark" in dispatch.NO_PLACE[0], \
+        dispatch.NO_PLACE
+    assert asked == [], "the canvas is not asked over a mark nobody wrote"
+    assert queued and queued[0][1].get("task") == "p-1"
+    assert _record_of(dispatch, CID) is None, "a refusal leaves no mark: nothing to hold the way"
+
+
+def test_the_bridge_door_holds_the_policy_lock_through_the_mark(dispatch, monkeypatch, tmp_path):
+    # From the actual door (`_create_canvas_room`), not a structural rule: the durable mark's write takes the
+    # record's own lock INSIDE the policy lock - and no policy lock is ever asked for while a record lock is
+    # held (the reverse acquisition would deadlock a pin's move against a record sweep).
+    import contextlib
+
+    import rigcore.common.basepinstore as store
+    monkeypatch.setattr(dispatch._config, "base_pin_enforce", lambda: True)
+    monkeypatch.setenv("PROJECTS_ROOT", str(tmp_path / "projects"))
+    monkeypatch.setattr(store, "read_pin", lambda project: (store.UNPINNED, {"project": project, "revision": 0}))
+    depth, asked, wrote = {"policy": 0, "record": 0}, [], []
+    real_lock, real_held = dispatch._records.goal_lock, dispatch._policylock.policy_held
+
+    @contextlib.contextmanager
+    def watched_held(project, *a, **kw):
+        asked.append(depth["record"])
+        with real_held(project, *a, **kw):
+            depth["policy"] += 1
+            try:
+                yield
+            finally:
+                depth["policy"] -= 1
+
+    @contextlib.contextmanager
+    def watched_lock(*a, **kw):
+        depth["record"] += 1
+        try:
+            with real_lock(*a, **kw):
+                yield
+        finally:
+            depth["record"] -= 1
+
+    real_write = dispatch._records.base_pin_reserve_room
+
+    def watched_write(cid, facts):
+        wrote.append(depth["policy"])
+        return real_write(cid, facts)
+
+    monkeypatch.setattr(dispatch._policylock, "policy_held", watched_held)
+    monkeypatch.setattr(dispatch._records, "goal_lock", watched_lock)
+    monkeypatch.setattr(dispatch._records, "base_pin_reserve_room", watched_write)
+    d = _to_the_create(dispatch, monkeypatch, task="p-1")
+    assert dispatch._create_canvas_room(d) is d
+    assert asked and set(asked) == {0}, \
+        "a policy lock asked for while the record's own lock is held is the reverse acquisition"
+    assert wrote and set(wrote) == {1}, \
+        "the durable mark is written with the policy lock held - a release before it is the gap"
+    assert _record_of(dispatch, CID)["base_pin_reservation"] == {"p": {"branch": "", "revision": 0}}, \
+        "the mark the door wrote carries the confirmed unpinned receipt"
+
+
+def test_a_locked_policy_holds_the_start_and_a_name_the_store_cannot_key_refuses_it(dispatch, monkeypatch):
+    import rigcore.common.basepinstore as store
+    monkeypatch.setattr(dispatch._config, "base_pin_enforce", lambda: True)
+    busy = []
+
+    def locked(project):
+        busy.append(project)
+        raise dispatch._policylock.PolicyBusy(project, "the test")
+    monkeypatch.setattr(dispatch._policylock, "policy_held", locked)
+    monkeypatch.setattr(dispatch, "queue_task", lambda *a, **kw: None)
+    d = _to_the_create(dispatch, monkeypatch, task="p-1")
+    assert dispatch._create_canvas_room(d) is None
+    assert "locked" in dispatch.NO_PLACE[0], dispatch.NO_PLACE
+    assert busy == ["p"] and _record_of(dispatch, CID) is None
+
+    @contextlib.contextmanager
+    def free(project):
+        yield
+    monkeypatch.setattr(dispatch._policylock, "policy_held", free)
+    monkeypatch.setattr(dispatch, "queue_task", lambda *a, **kw: None)
+    monkeypatch.setattr(store, "read_pin", lambda project: (_ for _ in ()).throw(ValueError("the settings store cannot key %s" % project)))
+    d = _to_the_create(dispatch, monkeypatch, task="p-1")
+    assert dispatch._create_canvas_room(d) is None
+    assert "cannot key a base pin record" in dispatch.NO_PLACE[0], dispatch.NO_PLACE
+    assert _record_of(dispatch, CID) is None
+
+
 def test_start_conversation_joins_the_guards_and_the_canvas_room_in_order(dispatch, monkeypatch):
     calls = []
     monkeypatch.setattr(dispatch._backend, "is_canvas", lambda: True)
@@ -200,3 +353,17 @@ def test_start_conversation_answers_what_the_brief_phase_answers(dispatch, monke
     monkeypatch.setattr(dispatch, "_create_canvas_room", lambda d: d)
     monkeypatch.setattr(dispatch, "_send_first_brief", lambda d: {"id": CID})
     assert dispatch.start_conversation("x", "t", projects=["p"]) == {"id": CID}
+
+
+def test_the_running_room_comes_off_its_record(dispatch, monkeypatch):
+    # The mark is for the gap between the decision and the room's first step: once the room runs, the
+    # canvas leg answers for it, and the mark comes off its record - a room that merged would otherwise
+    # read `can_land` for as long as a mark from its first moment stood.
+    assert dispatch._records.base_pin_reserve_room(CID, {"p": None}) is True
+    monkeypatch.setattr(dispatch._backend, "is_canvas", lambda: True)
+    monkeypatch.setattr(dispatch, "_start_guards", lambda d: d)
+    monkeypatch.setattr(dispatch, "_create_canvas_room", lambda d: d)
+    monkeypatch.setattr(dispatch, "_send_first_brief", lambda d: {"id": CID})
+    assert dispatch.start_conversation("x", "t", projects=["p"]) == {"id": CID}
+    assert (_record_of(dispatch, CID) or {}).get("base_pin_reservation") is None, \
+        "the running room is covered by the canvas leg: the mark comes off"

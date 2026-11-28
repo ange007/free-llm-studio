@@ -941,6 +941,15 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   otherwise): `every` is manual, 15m, 1h, 6h or `daily HH:MM` in the owner's zone, two jobs at once. It tells the owner (rig-notify from
   VM 105, which rings) only what needs him, once per incident: an abort on max-delete, a resync due, three failures in a row, a day without a good
   run, new conflicts. A good run says nothing. (These notices come from VM 105, so `noticerules.RULES`, the bridge's table, has no key for them.)
+- Rule: the sync page's OBSERVED branch (design 2026-11-27, project base branch and sync health) is a read-only observation, never a guess:
+  `rig-branchobs.timer` on VM 105 (5 min, enabled by the ship that carries it) runs `rig-projects branchobs tick` (`projbranch.py`), a bounded
+  pass (10 s per git call, 2 min total) over the registry's projects only, and keeps its readings in the sync state (`branchobs.json`): a project
+  whose checkout is verified exactly (its own `.git`, top level of exactly its directory, HEAD on a branch whose ref exists - a sound linked
+  worktree is one) is on that branch at the pass's time; a detached, unborn, broken or symlinked pointer, a parent's git or a missing directory
+  is ABSENT, and a reading is never carried on with a fresh time. The host's `status` (the door, behind GET /api/sync) reads that file only - it
+  runs no git - and carries the mapping as `branch`: {project: {branch, at}}. Git runs with the host's default trust and no override of it
+  (a repository git does not trust is absent until the runtime identity is explicitly configured to trust it), with no GIT_* of the process's
+  own environment in the call; a path whose resolved form leaves the projects root (a symlinked ancestor) is no project and stays absent.
 - Rule: WebDAV is part of the Access switch (`projwebdav.py`): the stack `files` (`/opt/stacks/files`, `rclone serve webdav` of the SFTP chroot,
   image pinned by digest, no published port) behind traefik's TLS entry point only, with an IP allow-list of the LAN
   (`sk-traefik-route.py secure`), `https://files.local/` published over mDNS; account `projects`, the same sealed password as SFTP (htpasswd
@@ -2842,8 +2851,11 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   and the task page (`review-panel/taskctl.js`, `rigcore.panel.{projectnew,rungates,taskedit}`). Every write needs the panel token and is one line
   in `actions.log` (`new-project`, `run now choice`, `task-edit`, `task hold`...) that names the outcome and never the text of a file.
 - New project: `POST /api/dash/new-project` `preview` (writes nothing: the path, the files, the git steps and what is NOT done here) then `create` with
-  the preview's `confirm` digest. It makes `<PROJECTS_ROOT>/<name>` with README.md, .gitignore, a `.gitkeep` under its `docs/TASKS/`, `git init -b main` and one commit by
-  `owner`; nothing outside the root, nothing cloned or pushed, an existing name (any case, or the last segment of a known project) refused. The name rule
+  the preview's `confirm` digest. An optional `branch` in either step names the initial branch of the local repository (the preview shows it, the
+  confirm digest is the previewed branch's, so a create for another branch is refused stale; a name git may not start a ref with is refused
+  `bad_branch`; omitted is `main`, the temporary door's shape). It makes `<PROJECTS_ROOT>/<name>` with README.md, .gitignore, a `.gitkeep` under its
+  `docs/TASKS/`, `git init -b <that>` and one commit by `owner`; nothing outside the root, nothing cloned or pushed, an existing name (any case, or the last segment
+  of a known project) refused. The name rule
   and the promise of the minimal folder are `rigcore.common.newproject`, shared with the Telegram "new project" button; that door still asks an agent room
   to make the folder (the bridge cannot write `/workspace` and an agent may not `git init` there), so only the panel door commits. Not done: the guard hooks
   (`oh-hooks-apply`), the test suite, the VM 105 stack (`sk-run`), and the project's automation, which stays `off` until Settings says otherwise. The

@@ -1379,6 +1379,7 @@ def host_lib(tmp_path):
                    os.path.join(GATEWAY_LIB, "filestore.py"), os.path.join(RIGCORE_PKG_ROOT, "rigcore", "common", "secretmask.py"),
                    os.path.join(RIGCORE_PKG_ROOT, "rigcore", "common", "projectsource.py")) + tuple(
                        os.path.join(REPO_ROOT, "devtools-stacks", "app-host-scripts", name)
-                       for name in ("projlib.py", "projaccess.py", "projbackup.py", "projstore.py", "projjobs.py", "projwebdav.py")):
+                       for name in ("projlib.py", "projaccess.py", "projbackup.py", "projstore.py", "projjobs.py", "projwebdav.py",
+                                    "projbranch.py")):
         shutil.copyfile(source, os.path.join(lib, os.path.basename(source)))
     return lib

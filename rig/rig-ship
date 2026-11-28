@@ -350,6 +350,7 @@ TARGET_LISTS = {
             mirror-sync mirror-sync.conf mirror-sync.service mirror-sync.timer rig-projects
             projlib.py projaccess.py projbackup.py rig-projects-backup.service rig-projects-backup.timer
             projstore.py projjobs.py projwebdav.py rig-projsync.service rig-projsync.timer
+            projbranch.py rig-branchobs.service rig-branchobs.timer
             nodedeps.py projects-root-watch projects-root-watch.service projects-root-watch.timer rig-apphost-gc
             rig-apphost-gc.service rig-apphost-gc.timer shared-perms-guard
             sk-demo.py sk-follow-demos.service sk-follow-demos.timer sk-mem sk-run

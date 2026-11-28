@@ -66,6 +66,35 @@ CANVAS_LANES="reasoning code review plan fast bulk strong"
 # Where the canvas and the panel answer for a script on THIS host (the defaults are loopback; a container is handed its own by compose).
 #CANVAS_URL=http://localhost:8000
 #PANEL_URL=http://127.0.0.1:8099
+# Panel dispatch, the base pin gate: when a project's pinned base branch is enforced before the first destructive
+# step of a dispatch (a finished room deleted, a branch reset, a room created). OFF unless this is set to one of
+# 1/on/yes/true (case-insensitive; empty counts as unset) - off, every dispatch runs the legacy base resolution
+# exactly as before, even with a missing or corrupt settings store (the store is not read at all). On, a missing,
+# corrupt or unreadable store, a malformed pin record, or a pinned base the fresh probe does not confirm is a
+# refusal (the dispatch is held, never run on a guessed base); a project the store confirms unpinned keeps the
+# legacy resolution. The value is operator config only (the environment, then this file): a missing or corrupt
+# settings store can switch the gate neither on nor off, and a change here is read at dispatch time, no restart.
+# On, a pinned project's room is verified against the pin again at the last moment before its brief, asked of
+# the canvas's own shell - the execution context the room will run in, not the panel's view of the same path -
+# in one command (one answer), with the canvas's own trust config, no safe.directory override: the tree's
+# exact top-level (the room's path must be its own tree, not a directory under another), the tree's own git
+# dir (a linked worktree's, never a plain checkout's), the repository identity (the exact git common dir),
+# the task branch, the starting SHA (the pinned base tip) and the pin re-read fresh (a policy that moved in
+# between is not briefed over; a fact the canvas cannot name is a refusal, not an assumption). A pinned
+# project dispatches plain, from its pinned base tip: "from a clean base" (refused before its reset, which
+# would move the task's branch to the project's configured base, not the pinned one), continuing a previous
+# attempt's branch, starting from a checkpoint or carrying a stage-0 head is refused for it (the room is
+# dropped, the brief never sent), and the auto origin repair (a fetch, a possible fast-forward of the local
+# base) is not run over the pinned base - all unchanged for every unpinned project.
+# On, the same policy guards the review's start and the merge's landing (the two other doors that read or move
+# a project's base), fail-closed for a pinned project: a review starts only when the project's base is the
+# confirmed one (the store's pin read fresh, the canonical checkout holding the pinned branch's ref, and the
+# legacy base resolution naming that branch - a base it could not name is a refusal, never a guessed one), and
+# a merge never lands on a target other than the approved branch; the pin is re-read fresh immediately before
+# the base advance itself, and a policy that moved in between (a re-pin, another branch, an unpin, a store that
+# no longer reads clean) refuses the advance named - the branch's own movement is still the atomic
+# compare-and-swap's answer (rebuilt on, never a refusal).
+#BASE_PIN_ENFORCE=off
 # Where the bridge keeps its goal records, seen from this host (the container holds them at /data/run-snapshots). One name: RIG_GOAL_DIR.
 # The old names (RUN_SNAP_DIR, SNAP_DIR, AUTODISPATCH_GOAL_DIR, ROOM_AUDIT_GOALS, ROOM_FAILURES_GOALS, RIG_STALE_HOLDS_GOAL_DIR) are read as aliases.
 #RIG_GOAL_DIR=/opt/stacks/studio-bridge/data/run-snapshots

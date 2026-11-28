@@ -11,6 +11,7 @@ import threading
 import time
 
 from rigcore import common as _common
+import rigcore.common.basepingate as _basepingate
 import rigcore.common.cause as _cause
 import rigcore.common.checkpointref as _checkpointref
 import rigcore.common.config as _config
@@ -18,6 +19,7 @@ import rigcore.common.dispatchnudge as _dispatchnudge
 import rigcore.common.mergecode as _code
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
+import rigcore.common.policylock as _policylock
 import rigcore.common.taskfile as _taskfile
 import rigcore.common.treelease as _treelease
 import rigcore.common.stageclose as _stageclose
@@ -538,12 +540,55 @@ def _ff_overlap(text):
     return files
 
 
-def advance_base(project, root, canon, base_name, here, final_sha, old_target, write_targets, cid, branch, note="merge fast-forward"):
+def advance_base(project, root, canon, base_name, here, final_sha, old_target, write_targets, cid, branch, note="merge fast-forward", pin=None):
     """Move the base from `old_target` (the head the commit was built on) to `final_sha`, the one advance of both doors (`git_finish_branch`,
     `conflicts.apply_conflict_patch`). `(code, detail)`: `MERGED`; `BASE_MOVED` when the base is no longer `old_target` (the caller builds
     again); `OVERLAP` for a person's uncommitted edit git would overwrite (a room's or the rig's own leftover is saved and cleared, `dirt`);
-    `NOT_MERGED` otherwise. Not checked out: a compare-and-swap on the ref. Checked out: `merge --ff-only` in the owner's checkout, which
-    keeps every non-overlapping local edit byte for byte."""
+    `PIN_REFUSED` when the base pin policy no longer confirms this advance (below); `NOT_MERGED` otherwise - including a base pin policy
+    LOCK not free within its wait (below), which is not a policy move: the advance is refused with the holder's name, no ref written, and
+    the next merge pass gates and advances again. Not checked out: a
+    compare-and-swap on the ref. Checked out: `merge --ff-only` in the owner's checkout, which keeps every non-overlapping local edit byte
+    for byte.
+
+    `pin`, when given, is the gate's receipt (`basepingate.gate`'s answer: the confirmed pin's facts - the branch and the policy
+    revision the merge's landing gate confirmed - or, with the gate on, the confirmed UNPINNED receipt, `{"branch": "", "revision"}`).
+    For ANY receipt the advance holds the project's base pin POLICY lock (`rigcore.common.policylock`) from the recheck (below) to the
+    ref it writes - the same per-project lock the pin's own CAS (`basepinstore.pin`/`unpin`) holds around its read-modify-write of the
+    settings store - so a policy move cannot land between the advance's re-read of the store and its ref write, and the advance's
+    write cannot land between the policy's read and its write. The advance takes it INSIDE the merge's tree lease (the merge holds the
+    tree lease for its whole run), and the CAS never takes a tree lease: every path takes the locks in one order - the tree lease first,
+    this one second, the settings store's writer lock last - and there is no cycle to deadlock on. An EMPTY `pin` is the gate's answer
+    for OFF only - explicit off stays the legacy advance (the store not even read, the lock not taken); a confirmed unpinned project
+    carries its receipt, and the advance rechecks the revision it carries before it writes (a pin that landed between the gate and the
+    write is a refusal)."""
+    if not pin:
+        return _advance_unlocked(project, root, canon, base_name, here, final_sha, old_target,
+                                 write_targets, cid, branch, note, pin)
+    try:
+        with _policylock.policy_held(project, minutes=_policylock.ADVANCE_HOLD_FOR):
+            return _advance_unlocked(project, root, canon, base_name, here, final_sha, old_target,
+                                     write_targets, cid, branch, note, pin)
+    except _policylock.PolicyBusy as error:
+        _common.log("merge:", "%s: the base pin policy lock is held (%s) - the advance is refused, the next pass retries"
+                    % (project, str(error.holder)[:60]))
+        return _code.NOT_MERGED, "the base pin policy is locked (%s) - the advance is refused, it is tried again on the next merge pass" % str(error.holder)[:60]
+
+
+def _advance_unlocked(project, root, canon, base_name, here, final_sha, old_target, write_targets, cid, branch, note, pin):
+    """The advance itself - its caller `advance_base` holds the project's policy lock for a confirmed pin (the module says the order it
+    keeps with the tree lease and why the lock matters), and asks nothing else.
+
+    `pin`, when given, is the gate's receipt (the confirmed pin's facts, or the confirmed UNPINNED receipt - `{"branch": "", "revision"}`).
+    Immediately before the advance writes, `basepingate.recheck` re-reads the store fresh and refuses (`PIN_REFUSED`, nothing written, no
+    retry) when the policy moved in the meantime - a re-pin, another branch, an unpin, a pin that landed over a receipt that confirmed
+    unpinned, a store that no longer reads clean. That is a POLICY move, not a base move: `BASE_MOVED` (the ref itself moved, answered by
+    the compare-and-swap below and rebuilt on) is what the advance retries; a policy move is what it refuses. An EMPTY `pin` is the gate's
+    answer for OFF only - there is no policy to recheck, and the advance is the legacy one (the store not even read)."""
+    if pin:
+        ok, why = _basepingate.recheck(project, base_name, pin)
+        if not ok:
+            _common.log("merge:", "%s: base pin recheck refused the advance: %s" % (project, why))
+            return _code.PIN_REFUSED, why
     if here and here != base_name:
         adv = _canvas.oh_post("/bash/execute_bash_command",
                               {"command": "export LC_ALL=C; git -C %s update-ref refs/heads/%s %s %s 2>&1; echo \"RC:$?\""
@@ -643,10 +688,11 @@ def _conflict_result(cid, project, branch, title, conflict_files):
     return _code.CONFLICT, "розійшлись: %s" % bconf
 
 
-def _land_squash(cid, project, root, canon, branch, base_name, here, title, why, row, task_slug, diffstat, write_targets):
+def _land_squash(cid, project, root, canon, branch, base_name, here, title, why, row, task_slug, diffstat, write_targets, pin=None):
     """Build the task's ONE squashed commit on the base's head as it is now and advance the base to it (`merge.squash`: a scratch index, no
-    checkout); a base that moved meanwhile is built on again, `MERGE_ATTEMPTS` times. `{code, detail, sha, branch_head, base, autogen}`; the
-    scratch directory is removed."""
+    checkout); a base that moved meanwhile is built on again, `MERGE_ATTEMPTS` times. `pin` is the landing gate's confirmed pin facts,
+    carried to the advance's own recheck (`advance_base`). `{code, detail, sha, branch_head, base, autogen}`; the scratch directory is
+    removed."""
     generated = generated_paths_for(project)
     scratch = _squash.scratch_dir("merge", cid, project)
 
@@ -697,7 +743,7 @@ def _land_squash(cid, project, root, canon, branch, base_name, here, title, why,
             return {"code": _code.NOT_MERGED, "detail": "коміт злиття не створився: %s" % " ".join(ctext.split())[:160]}
         if "ЗАДАЧА-ПЕРЕНЕСЕНА" in ctext:
             _common.log("merge:", "%s: задачу %s перенесено в done/ (в тому ж коміті)" % (project, task_slug))
-        code, detail = advance_base(project, root, canon, base_name, here, final_sha, old_target, write_targets, cid, branch)
+        code, detail = advance_base(project, root, canon, base_name, here, final_sha, old_target, write_targets, cid, branch, pin=pin)
         prune()
         if code == BASE_MOVED:
             moved_to = detail
@@ -853,13 +899,25 @@ def _read_tree(d, project):
     return d
 
 
+def _landing_pin(project, base_name, results):
+    """Check the canonical checkout before any writes and keep the policy receipt for the final advance."""
+    pin_ok, pin_why, pin = _basepingate.gate(project, os.path.join(_config.projects_root(), project))
+    if pin_ok:
+        pin_ok, pin_why = _basepingate.target_check(project, base_name, pin)
+    if not pin_ok:
+        _common.log("merge:", "%s: base pin refusal: %s" % (project, pin_why))
+        results.append((project, _code.PIN_REFUSED, pin_why))
+    return pin_ok, pin
+
+
 def _land_project(d, project):
-    """The second step of one project: the owner's own uncommitted work weighed against the branch's files (a real overlap refuses, named), the task
-    squashed onto the base (`_land_squash`) and the answer appended. None when the project did not land, else `d` with `bhead`, `final_sha`,
-    `merge_files`, `old_target` and `short_sha` on it."""
+    """Check for overlapping owner edits, squash the task onto the base, and append the result."""
     cid, branch, title, why, row_now, results, merged_projects = d.cid, d.branch, d.title, d.why, d.row_now, d.results, d.merged_projects
     root, canon, base_name, here, dirty = d.root, d.canon, d.base_name, d.here, d.dirty
     crdiff_ok, crdiff_cached_ok, crlf_note = d.crdiff_ok, d.crdiff_cached_ok, d.crlf_note
+    pin_ok, pin = _landing_pin(project, base_name, results)
+    if not pin_ok:
+        return
     # rig-bridge-writeup-2026-09-28: main-tree cleanliness is no longer a merge condition by
     # itself - only a file both the branch and the owner's own real, uncommitted work touch is.
     # `owner_merge_overlap` already asked this before we got here (`merge_allowed`); this re-asks
@@ -927,7 +985,7 @@ def _land_project(d, project):
     # is not a refusal: the commit is built again on the new head, at most MERGE_ATTEMPTS times.
     write_targets = set(candidate_files) | ({"docs/TASKS/done/%s.md" % task_slug} if task_slug else set())
     landed = _land_squash(cid, project, root, canon, branch, base_name, here, title, why, row_now, task_slug,
-                          merge_diffstat, write_targets)
+                          merge_diffstat, write_targets, pin=pin)
     if landed["code"] != _code.MERGED:
         results.append((project, landed["code"], landed["detail"]))
         return

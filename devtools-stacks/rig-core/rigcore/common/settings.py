@@ -29,6 +29,13 @@ import rigcore.common.places as _places
 STORE = "/var/lib/rig/settings.json"
 STORE_RO = "/rig/settings.json"
 HISTORY_MAX = 50
+# The reserved member of a project's pinned base branch: {project: {branch, revision}}. It is NOT a registry key and has no page:
+# a pin changes only through `base_pin_cas` below, the one narrow compare-and-set of it (design 2026-11-27, project base branch and
+# sync health; `rigcore.common.basepinstore` is its one owner). A record is a branch name and the project's revision of policy
+# changes - never a commit, and never `source.branch` (provisioning history); an empty branch is the unpinned tombstone. The
+# revision is monotonic per project (0 only while it has never had policy), so a stale compare can never ride an unpin and a
+# re-pin back onto a revision it already saw.
+BASE_PINS = "base_pins"
 TEXT_MAX = 4000
 _TIME = re.compile(r"^([01]?[0-9]|2[0-3]):[0-5][0-9]$")
 _CACHE = {"path": None, "stamp": None, "data": {}}
@@ -535,7 +542,7 @@ SETTINGS = (
             owner="demo-idle: sleep project apps when there is no active work"),
 )
 BY_KEY = {item.key: item for item in SETTINGS}
-RESERVED = ("projects", "history", "sync_units", "sync_projects", "sync_ignore")
+RESERVED = ("projects", "history", "sync_units", "sync_projects", "sync_ignore", "base_pins")
 
 
 # ------------------------------------------------------------------------------------------------ reading
@@ -790,6 +797,75 @@ def put_members(values, who):
     except (OSError, TimeoutError) as error:
         return str(error)[:120]
     return ""
+
+
+def valid_project_key(project):
+    """Whether `project` may key a record in this store (a `BASE_PINS` entry): a non-empty name without whitespace or
+    a NUL (the rig's own project names, which may carry a `/`). The ONE keying rule of the store: `base_pin_cas`
+    (below) applies it to what it is asked to write, and `rigcore.common.basepinstore` applies the same rule to what
+    it reads, so a name the store cannot hold cannot be written and cannot be misread as an unpinned project either."""
+    return isinstance(project, str) and bool(project) and "\x00" not in project and not any(c in project for c in " \t\n\r")
+
+
+def base_pin_cas(project, branch, expected_revision, who):
+    """The one narrow compare-and-set of `BASE_PINS` (design 2026-11-27, project base branch and sync health): set one
+    project's pin record, or mark it unpinned when `branch` is None. `rigcore.common.basepinstore` is its one owner;
+    nothing else in the rig writes this member.
+
+    The store is read fresh under the writer lock - the last-good cache of `read_store()` is deliberately not asked,
+    so a damaged store can never be read as empty or as pinned. Refusals, each with the store left exactly as found:
+    a name that cannot key a record (the shared `valid_project_key` rule above, the one the reader applies too),
+    the store missing / corrupt / unreadable, the member or the project's record malformed, a branch that is not a
+    name, a `expected_revision` that is not a number 0 or up, and "stale" when it is not the revision the store holds
+    (a project without a record stores 0). The same branch at the same revision, and an unpin of an already-unpinned
+    project, are no-ops (nothing written, no history line); every other landing is one atomic replace of the whole
+    store and one `history` line (`was`/`now` are the branch names, never a commit, plus the project).
+
+    The revision is MONOTONIC per project: 0 only while the project has never had policy, and from the first pin on
+    it only grows - a pin and an unpin each bump it by one, and an unpin writes the unpinned tombstone (branch "")
+    rather than deleting the record. Deleting would reset the revision, and a stale preview or guard that saw the
+    pin at revision 1 could ride an unpin and a re-pin back onto a record at revision 1 again (the ABA). Returns
+    ("", the revision now stored) or (why, None).
+    """
+    try:
+        with _locked():
+            if not valid_project_key(project):
+                return "no such project", None
+            store, status = _fs.read_status(_path(), {}, dict)
+            if status != "ok":
+                return "the settings store is %s" % status, None
+            held = store.get(BASE_PINS)
+            if held is not None and not isinstance(held, dict):
+                return "base_pins is malformed", None
+            held = held or {}
+            record = held.get(project)
+            if record is not None and (not isinstance(record, dict) or set(record) != {"branch", "revision"}
+                                       or not isinstance(record.get("branch"), str)
+                                       or isinstance(record.get("revision"), bool) or not isinstance(record.get("revision"), int)
+                                       or record["revision"] < 1):
+                return "the pin for %s is malformed" % project, None
+            if not isinstance(expected_revision, int) or isinstance(expected_revision, bool) or expected_revision < 0:
+                return "not a revision", None
+            if branch is not None and (not isinstance(branch, str) or not branch):
+                return "not a branch", None
+            revision = record["revision"] if record is not None else 0
+            if expected_revision != revision:
+                return "stale", None
+            if branch is None and (record is None or record["branch"] == ""):
+                return "", revision                       # already unpinned (or never had policy): nothing to do
+            if branch is not None and record is not None and record["branch"] == branch:
+                return "", revision                        # the same branch at the same revision: nothing to do
+            was = record["branch"] if record is not None else ""
+            held[project] = {"branch": branch or "", "revision": revision + 1}   # an unpin writes the tombstone (branch "")
+            store[BASE_PINS] = held
+            trail = list(store.get("history") or [])
+            trail.append(dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), who=str(who)[:20], key=BASE_PINS,
+                              was=was, now=branch or "", project=project))
+            store["history"] = trail[-HISTORY_MAX:]
+            _save(store)
+            return "", revision + 1
+    except (OSError, TimeoutError) as error:
+        return str(error)[:120], None
 
 
 def list_project(project, level, who):

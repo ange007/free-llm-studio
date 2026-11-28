@@ -204,4 +204,7 @@ def test_an_owners_start_is_marked_so_the_sweep_leaves_it_alone(gate, monkeypatc
             D.start_conversation("go", projects=[PROJECT], task="t", **kwargs)
         except RuntimeError:
             pass
-    assert [s.get("owner_started") for s in saved[-3:]] == [True, True, None]
+    # The in-flight reservation (design 2026-11-27) writes its own save on the record before the start's
+    # lineage save; the owner mark is read off the start's own saves, not the mark's.
+    plain = [s for s in saved if "base_pin_reservation" not in s]
+    assert [s.get("owner_started") for s in plain[-3:]] == [True, True, None]

@@ -15,6 +15,9 @@ def _to_the_scratch_step(rs, monkeypatch, kind, resets, cleared, clear_ok=True):
     rs._onbase = None
     rs.rig_origin = None
     rs.dash_tasks = lambda: {"proj": {"open": [{"id": "t1", "boxes": 0, "todo": 0}]}}
+    # The base pin gate's store read (the settings store these tests never create reads UNREADABLE - a refusal):
+    # confirmed unpinned, the legacy base resolution these tests have always meant.
+    monkeypatch.setattr(D._basepinstore, "read_pin", lambda project: (D._basepinstore.UNPINNED, {"project": project, "revision": 0}))
     monkeypatch.setattr(D._worktrees, "carried_base", lambda project, task: None)
     monkeypatch.setattr(D._roomguard, "dispatch_project_guard", lambda *a, **k: None)
     monkeypatch.setattr(D._worktrees, "room_preflight", lambda project: ([], []))

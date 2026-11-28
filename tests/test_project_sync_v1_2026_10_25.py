@@ -58,7 +58,8 @@ def test_the_listed_projects_leave_out_the_rig_repository_and_its_rig_owned_unit
     assert "free-llm-studio" not in listed and "kontrl" in listed and "libs/@foundation" in listed and "shop" in listed
     assert not [p for p in listed if p.startswith(".")]
     members = projsync.host_members()
-    assert set(members) == {"sync_units", "sync_projects", "sync_ignore", "listed", "zone"} and members["listed"] == listed
+    assert set(members) == {"sync_units", "sync_projects", "sync_ignore", "listed", "zone", "base_pins"} and members["listed"] == listed
+    assert members["base_pins"] == {}                              # this store holds no pins: the member travels empty, not absent
 
 
 def test_the_door_carries_the_members_and_a_secret_on_stdin_never_in_an_argument(panel):

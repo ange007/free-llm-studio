@@ -9,6 +9,7 @@ import time
 
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.waits as _waits
+import rigcore.common.basepingate as _basepingate
 import rigcore.common.cause as _cause
 import rigcore.common.basebranch as _basebranch
 import rigcore.common.cooloff as _cooloff
@@ -332,6 +333,28 @@ def check_verdict(project, text, state, run, task="?"):
         return "", "", ""
 
 
+def base_pin_hold(project):
+    """The sentence that holds `project` for this pass while its base pin policy does not confirm its base (design
+    2026-11-27, project base branch and sync health), else "". The policy's own question, asked read-only -
+    `rigcore.common.basepingate.gate`, the same gate the review's start and the merge's landing ask at their own
+    doors, not a copy of the dispatch's: the store read fresh (a damaged store is never read as unpinned), and a
+    pinned project's canonical repository probed at its exact top level (the pinned branch a ref there, HEAD not
+    asked - the room-time check of the dispatch itself asks the room's own tree).
+
+    Asked only on a host that opted in (`config.base_pin_enforce`, off by default: the gate answers before the
+    store is read, as it does for every other door). A confirmed UNPINNED project dispatches exactly as before.
+    A pinned project is held while the gate is refused - the store reads neither clean nor absent (the pin state
+    cannot be claimed), or the pinned branch is not a ref of the project's canonical repository: a room opened
+    there would be cut, measured and merged against a base the policy does not confirm, and that is a room spent
+    on a refusal. Fail-closed: every answer but a confirmed pinned match (and off, and a confirmed unpinned) is
+    a hold. Asked afresh every pass, so the hold ends the moment the gate confirms again - the checkout is back
+    on the pinned base, or the pin is lifted (which bumps the revision and is detected at every door)."""
+    ok, why, _pin = _basepingate.gate(project, os.path.join(_knobs.PROJECTS_ROOT, project))
+    if ok:
+        return ""
+    return "its base pin does not confirm its base (%s): no room is opened until it does" % str(why)[:200]
+
+
 BASE_BROKEN_RECHECK_S = _waits.MEASURE_AGAIN_S         # a held project's base is measured again after this long (one suite run, within the tick's budget)
 
 
@@ -631,6 +654,11 @@ def project_usable(project, busy_rooms, troubled_projects, state, policy=None):
                        "(step %d of escalating 30/60/120/240, capped %.0f h) - %.0f min left"
                        % ((time.time() - since) / 3600.0, minutes, int(backoff.get("level") or 0),
                           _knobs.PROJECT_BACKOFF_CAP_H, minutes - (time.time() - since) / 60.0)), "held"
+    # the base pin's policy, asked before the tree checks that are more expensive than its store read: a pinned
+    # project whose base the fresh probe does not confirm (or whose pin the store cannot read) gets no new room
+    off_pin = base_pin_hold(project)
+    if off_pin:
+        return False, off_pin, "held"
     broken_base = base_broken_hold(project)
     if broken_base:
         return False, broken_base, "held"
@@ -674,4 +702,4 @@ def rank(project, row):
             -float(row.get("age") or 0))
 
 
-__all__ = ['BASE_BROKEN_RECHECK_S', 'FIX_SHADOW_KEEP', 'PROOF_KEEP', 'door_fix', 'fix_shadow', 'proved_nothing', 'rig_file_done', 'attempt_moved', 'base_broken_hold', 'canon_dirty_hold', 'canon_off_base_hold', 'check_on_base', 'check_verdict', 'judge_task', 'not_ready_hold', 'project_priority', 'project_usable', 'rank', 'report_rig_gap', 'same_task_cooloff']
+__all__ = ['BASE_BROKEN_RECHECK_S', 'FIX_SHADOW_KEEP', 'PROOF_KEEP', 'door_fix', 'fix_shadow', 'proved_nothing', 'rig_file_done', 'attempt_moved', 'base_broken_hold', 'base_pin_hold', 'canon_dirty_hold', 'canon_off_base_hold', 'check_on_base', 'check_verdict', 'judge_task', 'not_ready_hold', 'project_priority', 'project_usable', 'rank', 'report_rig_gap', 'same_task_cooloff']

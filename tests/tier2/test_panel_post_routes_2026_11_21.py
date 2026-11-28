@@ -24,6 +24,7 @@ FROZEN = tuple(sorted((
     "/api/run-budget", "/api/dash/room-switch", "/api/dash/project", "/api/dash/task", "/api/dash/task-hold", "/api/dash/task-edit",
     "/api/dash/agent-work", "/api/dash/task-fix-suggest", "/api/dash/new-project", "/api/sync", "/api/dash/add-task", "/api/dash/room",
     "/api/ask", "/api/send", "/api/decide", "/api/comment", "/api/comment/drop", "/api/viewed", "/api/confirm",
+    "/api/base-pin",
 )))
 
 REVIEW_SERVER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "devtools-stacks", "host-scripts", "review-server")

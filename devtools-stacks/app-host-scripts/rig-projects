@@ -3,8 +3,9 @@
 
 It is the one door through which the panel (CT 109) changes anything here: a forced command on its own ssh key (`serve`, rig-ship pairs the key:
 `authorize`), separate from sk-run's. The panel sends, on stdin, a JSON object with what it decided - the sync-unit registry, the global ignore
-list, the list of projects (`listed`) - and, for a secret, the secret itself; never in an argument. This host keeps the panel's members in
-`projectsource.COPY`, so a timer here (the backup) and an operator's run read the same registry the panel last sent.
+list, the list of projects (`listed`), the pinned base branches (`base_pins`) - and, for a secret, the secret itself; never in an argument.
+This host keeps the panel's members in `projectsource.COPY`, so a timer here (the backup, the branch observer) and an operator's run read the
+same registry the panel last sent.
 
 From the registry (`projectsource.registry()`, the one owner of units and projects) and mirror-sync's conf (the one owner of which tree has which
 /srv/git mirror; the panel's lines live in its drop-in, written here):
@@ -31,7 +32,9 @@ Idempotent and a dry run unless --apply: each line says `ok`, `would` (dry run),
     rig-projects job start UNIT run|dry|resync|resync-dry | job stop UNIT | job status   (projjobs.py; `job exec UNIT OP`: the job's unit only)
     rig-projects conflict UNIT keep-server|keep-far|keep-both      the owner's answer to a bisync conflict card
     rig-projects sync apply                      rig-projsync.timer on while an rclone unit has a mode (`sync tick`: the timer's unit only)
+    rig-projects branchobs tick                  rig-branchobs.timer: the read-only observer of each project's checked-out branch (projbranch; never the door)
     rig-projects preflight                       a copy from a storage fits this disk (stdin: {"spec": "<storage>:<path>"})
+    rig-projects branches NAME                   verified local and configured source heads for branch preview (read-only)
     rig-projects status                          everything the panel's sync page shows, as JSON
     rig-projects serve                           the forced command (SSH_ORIGINAL_COMMAND; stdin: the panel's JSON); answers one JSON line
     rig-projects authorize                       the panel's public key (stdin) into root's authorized_keys with the forced command (rig-ship)
@@ -61,6 +64,24 @@ MEGAIGNORE_STATE = "megaignore.json"                  # {units: {unit: {disk, wa
 ROLLOUT_WAIT_S = 24 * 3600                            # a unit still not Synced a day after its write no longer holds the next one
 NAME = re.compile(r"^\.?[A-Za-z0-9_@][A-Za-z0-9._@-]*(/[A-Za-z0-9_@][A-Za-z0-9._@-]*)?$")
 CRED_NAME = re.compile(r"^git-[a-z0-9][a-z0-9.-]{0,80}-[A-Za-z0-9._-]{1,64}$")
+SHA_RE = re.compile(r"^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$")
+GIT0 = ["git", "-c", "core.hooksPath=/dev/null"]     # the branch preview's git: default local trust, no shared safe.directory wildcard, no hooks
+MIRROR_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,60}$")
+
+
+def _clean_git_env(extra=None):
+    """A scrubbed environment for git: nothing inherited that could redirect or reconfigure it (GIT_DIR, GIT_WORK_TREE,
+    GIT_CONFIG_*, ...); the caller adds back only what it means to."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    if extra:
+        env.update(extra)
+    return env
+
+
+def _opaque_source_id(*parts):
+    """A stable, non-revealing fingerprint of a source identity: it moves when the identifying material moves and reveals
+    none of it (no URL, no credential name, no mirror name)."""
+    return hashlib.sha256("".join(str(p) for p in parts).encode("utf-8")).hexdigest()[:16]
 
 
 def run(argv, timeout=120, env=None):
@@ -394,11 +415,182 @@ def megaignore_import(key):
     return {"ok": True, "lines": lines, "widenings": widened, "problems": []}
 
 
+# ---------------------------------------------------------------------------------------------------- branch preview (read only)
+
+def _refused_unattested(why):
+    """A source this host cannot attest, said without the material (a URL, a credential name, a host path): the caller keeps the naming, the answer does not."""
+    return {"ok": False, "refused": "unattested", "problems": [why]}
+
+
+def _tree_remotes(tree):
+    """{name: url} of the remotes the tree itself configures, read from git's own config (no prompt). A tree with one is not a
+    local tree, whatever the registry called it."""
+    rc, out, _err = run(GIT0 + ["-C", tree, "config", "--get-regexp", r"^remote\..+\.url$"], timeout=30, env=_clean_git_env())
+    remotes = {}
+    if rc != 0:
+        return remotes
+    for line in out.splitlines():
+        key, _, value = line.partition(" ")
+        if not value or not key.startswith("remote.") or not key.endswith(".url"):
+            continue
+        remotes[key[len("remote."):-len(".url")]] = value.strip()
+    return remotes
+
+
+def _heads_at_top_level(tree):
+    """{branch: sha} of the exact heads a fresh `for-each-ref refs/heads` lists, by FULL refname (never `refname:short`,
+    whose two-branches-one-name ambiguity hides one), or None when the call fails or a line does not read - an unreadable
+    answer is no answer."""
+    rc, out, _err = run(GIT0 + ["-C", tree, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads"],
+                        timeout=300, env=_clean_git_env())
+    if rc != 0:
+        return None
+    found = {}
+    for line in out.splitlines():
+        cols = line.split()
+        if len(cols) != 2 or not SHA_RE.fullmatch(cols[0]) or not cols[1].startswith("refs/heads/"):
+            return None
+        name = cols[1][len("refs/heads/"):]
+        if not name or name.endswith("/") or name.startswith("/"):
+            return None
+        found[name] = cols[0].lower()
+    return found
+
+
+def _bare_under_mirrors(mirror):
+    """The bare path a mirror name attests to: the name must be a bare name (no separator, no `.` start), and the path it
+    reaches - after symlinks - must stay under MIRRORS. None when it does not."""
+    if not mirror or not MIRROR_NAME_RE.fullmatch(mirror) or mirror.startswith("."):
+        return None
+    bare = os.path.join(MIRRORS, mirror + ".git")
+    root = os.path.realpath(MIRRORS)
+    real = os.path.realpath(bare)
+    if real != root and not real.startswith(root + os.sep):
+        return None
+    return bare
+
+
+def _ls_remote_heads(url, branch, cred):
+    """{branch: sha} of a URL's heads, or None when it cannot be read. One attempt: a credential travels only through
+    git's environment (GIT_TERMINAL_PROMPT, BatchMode ssh with StrictHostKeyChecking=yes - trust the known_hosts this
+    host has, never a silent first-key acceptance; GIT_ASKPASS for a credential the store actually holds), and the URL
+    never enters an answer."""
+    env = _clean_git_env(dict(GIT_TERMINAL_PROMPT="0",
+                              GIT_SSH_COMMAND="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"))
+    if cred:
+        env.update(GIT_ASKPASS=SELF, RIG_PROJECTS_ASKPASS=cred)
+    rc, out, _err = run(GIT0 + ["ls-remote", "--heads", "--", url], timeout=300, env=env)
+    if rc != 0:
+        return None
+    found = {}
+    for line in out.splitlines():
+        sha, _, refname = line.partition("\t")
+        if not SHA_RE.fullmatch(sha) or not refname.startswith("refs/heads/"):
+            return None
+        name = refname[len("refs/heads/"):]
+        if not name or name.endswith("/") or name.startswith("/"):
+            return None
+        found.setdefault(name, sha.lower())
+    return found
+
+
+def _same_address(url, url_from_tree):
+    """Two addresses point at the same repository (trailing slashes and a `.git` suffix are not a difference)."""
+    def one(u):
+        u = u.strip().rstrip("/")
+        return u[:-len(".git")] if u.endswith(".git") else u
+    return one(url_from_tree) == one(url)
+
+
+def branches(name):
+    """One project's exact branch heads for the panel's base-branch preview (design 2026-11-27, project base branch
+    and sync health). Reads only: the tree's local heads, and - when its source is a mirror or a git URL - the
+    source's own (a credential through GIT_ASKPASS, never in the URL or an argument). A read that fails is a
+    refusal with a code, never a guess: no_project, no_repo, unattested.
+
+    The answer names a source by a safe fingerprint (an opaque id), never by its URL, its credential's name or a host
+    path, and a git failure says only that the source did not answer - no remote stderr, nothing a fingerprint could
+    not. The tree's path must be the one under the projects root that the registry names (no `..`, no symlinked parent
+    that leaves it), and the registry calling a project local is not proof it has no remote: a configured remote the
+    registry does not describe, or one that points somewhere else than what it describes, is refused."""
+    reg = projectsource.registry()
+    project = reg["projects"].get(name) if isinstance(reg.get("projects"), dict) else None
+    if not isinstance(project, dict) or not NAME.match(name or "") or ".." in (name or "").split("/"):
+        return {"ok": False, "refused": "no_project", "problems": ["the registry has no project %s" % str(name)[:120]]}
+    source = project.get("source") if isinstance(project.get("source"), dict) else {}
+    root = rigconf.app_host_projects_root()
+    tree = os.path.join(root, name)
+    want = os.path.normpath(os.path.abspath(tree))
+    real = os.path.realpath(tree)
+    here = os.path.realpath(root)
+    if real != want or (real != here and not real.startswith(here + os.sep)):
+        return {"ok": False, "refused": "no_repo",
+                "problems": ["the project's directory is not the one under the projects root (a symlinked parent, or a path that leaves it)"]}
+    rc, top, _err = run(GIT0 + ["-C", tree, "rev-parse", "--show-toplevel"], env=_clean_git_env())
+    top = top.strip()
+    if rc != 0 or os.path.normpath(os.path.realpath(top)) != real:
+        return {"ok": False, "refused": "no_repo", "problems": ["not a git repository at its top level"]}
+    common = ""
+    for argv in (["rev-parse", "--path-format=absolute", "--git-common-dir"], ["rev-parse", "--git-common-dir"]):
+        rc, out, _err = run(GIT0 + ["-C", tree] + argv, env=_clean_git_env())
+        common = out.strip() if rc == 0 else ""
+        if common and not os.path.isabs(common):
+            common = os.path.normpath(os.path.join(top, common))
+        if common:
+            break
+    local = _heads_at_top_level(tree)
+    if local is None:
+        return {"ok": False, "refused": "no_repo", "problems": ["git did not list the heads"]}
+    remotes = _tree_remotes(tree)
+    if source.get("kind") == "git":
+        branch = str(source.get("branch") or "")
+        if source.get("from") == "mirror":
+            mirror = mirror_names().get(name)
+            bare = _bare_under_mirrors(mirror) if mirror else None
+            if not bare:
+                return _refused_unattested("no line for it in mirror-sync.conf, or a line naming a path that is not one mirror under this host's mirrors")
+            if not os.path.isdir(bare):
+                return _refused_unattested("the mirror's bare repository is not there")
+            for head, url in sorted(remotes.items()):
+                if not _same_address(url, bare):
+                    return _refused_unattested("the tree has a remote %s that is not this project's mirror" % head)
+            far = _heads_at_top_level(bare)
+            if far is None:
+                return _refused_unattested("the mirror did not answer")
+            source_id = {"kind": "git", "from": "mirror", "branch": branch,
+                         "id": _opaque_source_id("mirror", mirror)}
+        else:
+            url = str(source.get("url") or "")
+            cred = str(source.get("cred") or "")
+            if not projectsource.git_url_ok(url):
+                return _refused_unattested("a git source with no mirror line and no cloneable URL")
+            if not projectsource.branch_ok(branch):
+                return _refused_unattested("the source branch is not one this host attests")
+            if cred and (not CRED_NAME.fullmatch(cred) or not projlib.cred_has(cred)):
+                return _refused_unattested("its credential is not in the store")
+            for head, url_from_tree in sorted(remotes.items()):
+                if not _same_address(url_from_tree, url):
+                    return _refused_unattested("the tree has a remote %s that is not this project's URL" % head)
+            far = _ls_remote_heads(url, branch, cred)
+            if far is None:
+                return _refused_unattested("the source did not answer")
+            source_id = {"kind": "git", "from": "url", "branch": branch,
+                         "id": _opaque_source_id("url", url, cred)}
+    elif remotes:
+        return _refused_unattested("the registry calls this project local, and the tree configures a remote %s: " % ",".join(sorted(remotes))
+                                  + "which one is the source is not something a guess may answer")
+    else:
+        source_id, far = {"kind": str(source.get("kind") or "local")}, None
+    return {"ok": True, "project": name, "source": source_id, "top_level": real, "common_dir": common,
+            "heads": local, "source_heads": far}
+
+
 # ---------------------------------------------------------------------------------------------------- status and the door
 
 def status():
     import projaccess
     import projbackup
+    import projbranch
     import projjobs
     import projstore
     root, reg = rigconf.app_host_projects_root(), projectsource.registry()
@@ -410,7 +602,8 @@ def status():
         units[key] = {"pair": row, "megaignore": megaignore_state(key, unit, root, held.get(key)) if unit.get("kind") == "megacmd" else "none"}
     last = projlib.read_state(MEGAIGNORE_STATE).get("rollout") or {}
     return {"ok": True, "root": root, "mega": rows is not None, "units": units, "rollout": last, "access": projaccess.status(),
-            "backup": projbackup.status(), "jobs": projjobs.status(), "storages": projstore.records(), "problems": []}
+            "backup": projbackup.status(), "jobs": projjobs.status(), "storages": projstore.records(),
+            "branch": projbranch.status(), "problems": []}
 
 
 def listed():
@@ -420,7 +613,7 @@ def listed():
 
 def keep_copy(payload):
     """The panel's members, kept on this host (`projectsource.COPY`) when they differ from the copy held."""
-    members = {k: payload[k] for k in ("sync_units", "sync_projects", "sync_ignore", "listed", "zone") if k in payload}
+    members = {k: payload[k] for k in ("sync_units", "sync_projects", "sync_ignore", "listed", "zone", "base_pins") if k in payload}
     if not isinstance(members.get("sync_units"), dict):
         return
     try:
@@ -502,6 +695,8 @@ def handle(words, payload):
         return projjobs.apply_timer()
     if verb == "preflight" and not args:
         return projjobs.preflight(str(payload.get("spec") or ""), lambda spec: projstore.storage("size", "", {"spec": spec}))
+    if verb == "branches" and len(args) == 1 and NAME.match(args[0]):
+        return branches(args[0])
     return {"ok": False, "problems": ["refused: %s" % " ".join(words)[:120]], "refused": True}
 
 
@@ -567,7 +762,11 @@ def main(argv):
         import projjobs
         print("\n".join(projjobs.tick()) or "rig-projsync: nothing due")
         return 0
-    if not argv or argv[0] not in ("ensure", "megaignore", "megacmd", "access", "backup", "status", "storage", "job", "conflict", "sync"):
+    if argv == ["branchobs", "tick"]:                                  # rig-branchobs.timer (never the door)
+        import projbranch
+        print("\n".join(projbranch.tick()) or "rig-branchobs: nothing to observe")
+        return 0
+    if not argv or argv[0] not in ("ensure", "megaignore", "megacmd", "access", "backup", "status", "storage", "job", "conflict", "sync", "branchobs"):
         print(__doc__.split("\n\n")[-1])
         return 2
     if argv[0] == "ensure":

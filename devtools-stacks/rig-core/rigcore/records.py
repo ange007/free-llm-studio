@@ -16,6 +16,7 @@ import requests
 from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.backend as _backend
+import rigcore.common.basepinstore as _basepinstore
 import rigcore.common.cardkey as _cardkey
 import rigcore.common.config as _config
 import rigcore.common.diskcache as _diskcache
@@ -638,6 +639,32 @@ def iter_goals(snap_dir=None):
     for cid, row in _fs.iter_json(snap_dir if snap_dir is not None else _config.SNAP_DIR, ".goal.json"):
         _seen_put(cid, row)                 # so a save of this row later keeps what another writer adds meanwhile
         yield cid, row
+
+
+def goal_records(snap_dir=None):
+    """`{cid: [row, ...]}` - the goal records of `snap_dir` and their retired twins, in name order, one entry per file, so a cid
+    holding both keeps both. The strict walk for a reader that must not miss a room (`panel.basecensus`' census): unlike
+    `goal_ids` and `iter_goals`, an unlistable directory and a record that is unreadable or corrupt each raise an OSError; a
+    file that vanished between the list and the read is simply not there."""
+    try:
+        names = sorted(os.listdir(snap_dir if snap_dir is not None else _config.SNAP_DIR))
+    except OSError as error:
+        raise OSError("cannot list the goal records (%s)" % (str(error)[:80],)) from None
+    out = {}
+    for name in names:
+        retired = name.endswith(".goal.json.gone")
+        if not retired and not name.endswith(".goal.json"):
+            continue                                    # a lock, a claim, a copy kept aside: not a record
+        cid = name[: -len(".goal.json.gone" if retired else ".goal.json")]
+        if not cid:
+            continue
+        row, status = _fs.read_status(goal_path(cid, snap_dir) + (".gone" if retired else ""), None, dict)
+        if status == "missing":
+            continue
+        if status != "ok" or not isinstance(row, dict):
+            raise OSError("cannot read the goal record of %s" % (cid[:24],))
+        out.setdefault(cid, []).append(row)
+    return out
 
 
 def update_goal(cid, fn, light=False):
@@ -1858,4 +1885,116 @@ def migrate_chat(old_id, new_id):
     _common.log("chat", old_id, "-> supergroup", new_id, "| привʼязок перенесено:", moved)
 
 
-__all__ = ['PAUSE_SWEEP', 'mark_pause', 'note_pause', 'pause_and_note', 'mark_pause_sweep', 'CARD_DIR', 'FIX_BLOCK_MARKS', 'LEFT_WORK_GRACE', 'LEFT_WORK_SECURED', 'LINEAGE_KEYS', 'LINEAGE_LIMIT', 'PLAN_CANDIDATES', 'TAG_FIELDS', 'TAG_VALUE_MAX', 'WORKTREE_ROOT_WAS', '_SWEEP_DUE', '_TAGS_SEEN', '_TAGS_TRIED', '_WORKDIR_SEEN', '_bindings_of', '_set_stage', '_stage', '_stage_cid', '_tasks_of_last_tracker_uncached', 'binding', 'binding_key_for', 'binding_projects', 'binding_tier', 'binding_tools', 'bindings_matching', 'bump_goal', 'card_is_open', 'card_load', 'card_path', 'card_record_outcome', 'card_teardown_record', 'card_topic', 'card_update', 'checkbox_lines', 'clear_gone_tally', 'clear_operator_stop', 'clear_stage', 'close_unstarted_goal', 'conv_working_dir', 'decision_result', 'discard_unstarted_goal', 'drop_binding', 'drop_room_entries', 'goal_ids', 'goal_lock', 'goal_path', 'goal_row_by_short', 'is_library_project', 'iter_goals', 'latest_attempt', 'lineage_task', 'looks_like_plan', 'map_notes_state', 'mark_abandoned', 'mark_operator_stop', 'migrate_chat', 'move_binding', 'move_unstarted_goal', 'open_attempt_of_each_task', 'open_plan_items', 'parent_working_dir', 'park_siblings', 'peek_goal', 'peek_retired', 'plan_names', 'plan_paths', 'plan_roots', 'project_leaf', 'project_on_host', 'project_policy', 'project_policy_all', 'published_facts', 'read_file', 'recall_goal', 'remember_goal', 'remember_map_notes', 'retire_gone_record', 'room_lineage', 'room_tree_id', 'row_projects', 'save_goal', 'save_trajectory', 'saved_plan_items', 'set_binding_projects', 'set_binding_tier', 'set_binding_tools', 'set_goal', 'strip_fix_blocks', 'sweep_gone_records', 'tag_fit', 'tags_mirror', 'tags_recall', 'task_key', 'task_list', 'task_objective', 'task_root', 'tasks_of_last_tracker', 'topic_candidates', 'topic_forget', 'tree_checkout', 'tree_leaf', 'update_goal', 'work_pending', 'worktree_here', 'worktree_on_host', 'written_docs']
+BASE_PIN_RESERVATION = "base_pin_reservation"   # the in-flight mark on a goal record: {project: pin facts | None}
+BASE_PIN_RESERVATION_WHY = "base pin cannot be read"
+
+
+def base_pin_reservation_facts(project, read_pin=None):
+    """`{"branch", "revision"}` for one project - the pin's branch for a pinned project, `""` (the receipt) for
+    a confirmed unpinned one - or None when the store cannot be read, so the caller fails closed. `read_pin`
+    defaults to `rigcore.common.basepinstore.read_pin`; `ValueError` for an unkeyable name is a refusal too."""
+    read_pin = _basepinstore.read_pin if read_pin is None else read_pin
+    state, value = read_pin(project)
+    if state == _basepinstore.UNREADABLE:
+        return None
+    return {"branch": str(value.get("branch") or ""), "revision": int(value.get("revision") or 0)}
+
+
+def base_pin_reserve_start(projects, cid, enforce=None, policy_held=None, read_pin=None):
+    """`{project: facts}` for EVERY involved project, or None: the answer a dispatch writes on `cid`'s record
+    before it asks the canvas to make a room.
+
+    With the policy gate on (`_config.base_pin_enforce()`; `enforce=` to hold it for a caller that already
+    asked), the facts are read and the mark is WRITTEN under EVERY involved project's policy lock at once, in
+    sorted project order - held THROUGH the durable write, not released before it: a base pin's move (the
+    same project's policy lock) that lands between the read and the write is exactly the gap this closes. A
+    project whose pin could not be read, or a mark the record would not take, makes the answer None (the start
+    is refused); so does a lock that does not come free (the policy lock's own exception), and a store the
+    caller cannot key (`ValueError`). The record's own lock is taken INSIDE the policy locks, never before.
+
+    With the gate off (the default) the store is not read at all and every project's facts are None: the
+    reservation says only that a room is in flight, which is true either way, and a host that never opted in
+    sees no new refusal - the mark goes on the record through `base_pin_reserve_room` under its own lock with
+    no policy read at all, and a mark it would not take leaves `{}`: no pin of this host can move under a
+    room the gate off does not protect. Nothing here asks for `policy_held` inside the record writer."""
+    names = sorted({str(p) for p in (projects or []) if p})
+    if not names or not cid:
+        return {}
+    facts = {}
+    if _config.base_pin_enforce() if enforce is None else enforce:
+        if policy_held is None:
+            import rigcore.common.policylock as _policylock
+            policy_held = _policylock.policy_held
+        with contextlib.ExitStack() as stack:
+            for lock in [policy_held(name) for name in names]:
+                stack.enter_context(lock)
+            for name in names:
+                facts[name] = base_pin_reservation_facts(name, read_pin)
+            if any(held is None for held in facts.values()):
+                return None                            # a store that cannot be read: the caller refuses
+            if not base_pin_reserve_room(cid, facts):
+                return None                            # the mark is not durable: fail closed under enforcement
+        return facts
+    facts = {name: None for name in names}
+    return facts if base_pin_reserve_room(cid, facts) else {}
+
+
+def base_pin_reserve_room(cid, facts):
+    """Write the in-flight mark of `base_pin_reserve_start` on `cid`'s record, under the record's own lock,
+    `light` (no canvas call, no tags out). True when it was written, False when not; never raises - the
+    fail-closed policy on a False is the caller's (enforcement on), not this writer's."""
+    def put(row):
+        row[BASE_PIN_RESERVATION] = dict(facts or {})
+    try:
+        return update_goal(cid, put, light=True) is not None
+    except Exception as error:                          # noqa: BLE001 - the writer answers False, its caller decides
+        _common.log("goal:", "the in-flight mark of %s is not set: %s" % (str(cid)[:8], str(error)[:120]))
+        return False
+
+
+def base_pin_clear_reservation(cid):
+    """Take the in-flight mark off `cid`'s record: the room is running now, and the canvas leg covers it
+    (a merged room would otherwise read `can_land` for as long as a mark from its first moment stood).
+    The row as written, or None when there was nothing to clear or the write failed. Never raises."""
+    if not cid or _goal_file(cid, remember=False)[1] != "ok":
+        return None
+
+    def drop(row):
+        row.pop(BASE_PIN_RESERVATION, None)
+    try:
+        return update_goal(cid, drop, light=True)
+    except Exception as error:                          # noqa: BLE001
+        _common.log("goal:", "the in-flight mark of %s is not cleared: %s" % (str(cid)[:8], str(error)[:120]))
+        return None
+
+
+def base_pin_release_reservation(cid, why="", gone=False):
+    """A room that will never run gives its record back: discarded when the canvas confirmed the room's
+    delete (`discard_unstarted_goal`), else closed (`close_unstarted_goal` - nothing resumes a closed room,
+    and the census sees one that cannot land). Never raises: a record that could not be moved stays as it
+    is, with its in-flight mark still holding the project."""
+    if not cid:
+        return None
+    try:
+        if gone:
+            return discard_unstarted_goal(cid)
+        return close_unstarted_goal(cid, str(why or BASE_PIN_RESERVATION_WHY)[:200])
+    except Exception as error:                          # noqa: BLE001
+        _common.log("goal:", "the record of an unstarted room was not moved: %s" % (str(cid)[:8], str(error)[:100]))
+        return None
+
+
+def base_pin_reservation_of(row):
+    """`(project, facts | None)` for every project the in-flight mark of `row` names - what the panel's
+    `basecensus.census_rows` reads for a room that is being made right now."""
+    mark = row.get(BASE_PIN_RESERVATION) if isinstance(row, dict) else None
+    if not isinstance(mark, dict):
+        return []
+    out = []
+    for project in sorted(str(p) for p in mark if p):
+        facts = mark.get(project)
+        out.append((project, facts if isinstance(facts, dict) else None))
+    return out
+
+
+__all__ = ['PAUSE_SWEEP', 'BASE_PIN_RESERVATION', 'BASE_PIN_RESERVATION_WHY', 'base_pin_clear_reservation', 'base_pin_release_reservation', 'base_pin_reservation_facts', 'base_pin_reservation_of', 'base_pin_reserve_room', 'base_pin_reserve_start', 'mark_pause', 'note_pause', 'pause_and_note', 'mark_pause_sweep', 'CARD_DIR', 'FIX_BLOCK_MARKS', 'LEFT_WORK_GRACE', 'LEFT_WORK_SECURED', 'LINEAGE_KEYS', 'LINEAGE_LIMIT', 'PLAN_CANDIDATES', 'TAG_FIELDS', 'TAG_VALUE_MAX', 'WORKTREE_ROOT_WAS', '_SWEEP_DUE', '_TAGS_SEEN', '_TAGS_TRIED', '_WORKDIR_SEEN', '_bindings_of', '_set_stage', '_stage', '_stage_cid', '_tasks_of_last_tracker_uncached', 'binding', 'binding_key_for', 'binding_projects', 'binding_tier', 'binding_tools', 'bindings_matching', 'bump_goal', 'card_is_open', 'card_load', 'card_path', 'card_record_outcome', 'card_teardown_record', 'card_topic', 'card_update', 'checkbox_lines', 'clear_gone_tally', 'clear_operator_stop', 'clear_stage', 'close_unstarted_goal', 'conv_working_dir', 'decision_result', 'discard_unstarted_goal', 'drop_binding', 'drop_room_entries', 'goal_ids', 'goal_lock', 'goal_path', 'goal_records', 'goal_row_by_short', 'is_library_project', 'iter_goals', 'latest_attempt', 'lineage_task', 'looks_like_plan', 'map_notes_state', 'mark_abandoned', 'mark_operator_stop', 'migrate_chat', 'move_binding', 'move_unstarted_goal', 'open_attempt_of_each_task', 'open_plan_items', 'parent_working_dir', 'park_siblings', 'peek_goal', 'peek_retired', 'plan_names', 'plan_paths', 'plan_roots', 'project_leaf', 'project_on_host', 'project_policy', 'project_policy_all', 'published_facts', 'read_file', 'recall_goal', 'remember_goal', 'remember_map_notes', 'retire_gone_record', 'room_lineage', 'room_tree_id', 'row_projects', 'save_goal', 'save_trajectory', 'saved_plan_items', 'set_binding_projects', 'set_binding_tier', 'set_binding_tools', 'set_goal', 'strip_fix_blocks', 'sweep_gone_records', 'tag_fit', 'tags_mirror', 'tags_recall', 'task_key', 'task_list', 'task_objective', 'task_root', 'tasks_of_last_tracker', 'topic_candidates', 'topic_forget', 'tree_checkout', 'tree_leaf', 'update_goal', 'work_pending', 'worktree_here', 'worktree_on_host', 'written_docs']
