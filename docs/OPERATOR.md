@@ -876,6 +876,10 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   (`settings.put_members`), read by `projectsource.registry()` / `global_lines()` on both hosts. VM 105 keeps the copy the verb writes from each
   call (`/var/lib/rig/sync-registry.json`), with `listed`: the rig's project list without the rig repository and the rig-owned units. That one
   list is what SFTP exposes and what the projects' backup covers (`projsync.listed_projects`).
+- Rule: a refused verb writes no copy (2026-11-29). The members ride on stdin with every call, so `serve` writes
+  `/var/lib/rig/sync-registry.json` from the verb that runs and never ahead of a refusal: that copy is this host's
+  registry projection where the panel's store is not here (`projectsource.registry`), and a forced command the door
+  refuses must not carry its payload into it. A verb that runs (`status`, `megacmd pause app`, ...) still writes it.
 - Rule: a `.megaignore` is written only by `rig-projects megaignore write <unit>` (the page's "write"), under the last-written rule (M8): it
   writes only while the file is the one the rig last wrote or accepted (`/var/lib/rig/projsync/megaignore.json`); a file edited elsewhere is
   "edited" and the page offers "adopt" (its rules become the unit's own list) or "overwrite". One unit at a time: another unit is not written

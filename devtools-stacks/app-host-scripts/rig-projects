@@ -625,7 +625,7 @@ def keep_copy(payload):
     projlib.write_atomic(projectsource.COPY, json.dumps(members, indent=1, sort_keys=True, ensure_ascii=False) + "\n", 0o644)
 
 
-def handle(words, payload):
+def handle(words, payload, prepare=lambda: None):
     """One verb of the door -> its JSON answer. Every argument is matched against a fixed shape; anything else is refused before it runs."""
     import projaccess
     import projbackup
@@ -634,11 +634,14 @@ def handle(words, payload):
     verb, args = (words[0] if words else ""), words[1:]
     unit_arg = lambda i: args[i] if len(args) > i and NAME.match(args[i]) and ".." not in args[i] else None   # noqa: E731
     if verb == "status" and not args:
+        prepare()
         return status()
     if verb == "ensure" and all(a == "--apply" or NAME.match(a) for a in args) and len(args) <= 2:
+        prepare()
         lines, rc = ensure("--apply" in args, [a for a in args if a != "--apply"])
         return {"ok": rc == 0, "lines": lines, "problems": [l for l in lines if l.startswith("!!")]}
     if verb == "megacmd" and len(args) == 2 and args[0] in ("pause", "enable") and unit_arg(1):
+        prepare()
         reg = projectsource.registry()
         if (reg["units"].get(args[1]) or {}).get("rig_owned") or args[1] not in reg["units"]:
             return {"ok": False, "problems": ["%s is not a unit the panel controls" % args[1]]}
@@ -648,6 +651,7 @@ def handle(words, payload):
         rc, _out, err = run([MEGA_SYNC, "--" + args[0], row["id"]], timeout=90)
         return {"ok": rc == 0, "problems": [] if rc == 0 else [err[:200]]}
     if verb == "megaignore" and len(args) in (2, 3) and args[0] in ("write", "accept", "import") and unit_arg(1) and args[2:] in ([], ["--force"]):
+        prepare()
         if args[0] == "write":
             return megaignore_write(args[1], force=args[2:] == ["--force"])
         return megaignore_accept(args[1]) if args[0] == "accept" else megaignore_import(args[1])
@@ -655,9 +659,11 @@ def handle(words, payload):
         value = str(payload.get("secret") or "")
         if not value or "\n" in value or len(value) > 4096:
             return {"ok": False, "problems": ["a secret is one line, 1-4096 characters"]}
+        prepare()
         why = projlib.cred_put(args[0], value)
         return {"ok": not why, "problems": [why] if why else []}
     if verb == "access" and args[:1] and args[0] in ("apply", "enable", "disable", "rotate", "show", "status") and args[1:] in ([], ["--if-enabled"]):
+        prepare()
         if args[0] == "status":
             return dict(projaccess.status(), ok=True, problems=[])
         if args[0] == "show":
@@ -669,6 +675,7 @@ def handle(words, payload):
             return {"ok": True, "problems": [], "exposed": []}
         return projaccess.apply(on, listed())
     if verb == "backup" and len(args) == 1 and args[0] in ("set", "test", "start", "off", "status"):
+        prepare()
         if args[0] == "set":
             return projbackup.set_storage(payload.get("secret"), payload.get("path"), zone=str(payload.get("zone") or ""))
         if args[0] == "status":
@@ -680,22 +687,30 @@ def handle(words, payload):
             return {"ok": rc == 0, "problems": [] if rc == 0 else [err[:200]]}
         return projbackup.test_storage() if args[0] == "test" else projbackup.off()
     if verb == "storage" and args[:1] and args[0] in projstore.OPS and len(args) <= 2:
+        prepare()
         name = args[1] if len(args) == 2 else ""
         used = sorted(k for k, u in projectsource.registry()["units"].items() if u.get("kind") == "rclone" and u.get("remote") == name)
         return projstore.storage(args[0], name, payload, used_by=used)
     if verb == "job" and len(args) == 3 and args[0] == "start" and unit_arg(1) and args[2] in ("run", "dry", "resync", "resync-dry"):
+        prepare()
         return projjobs.start(args[1], args[2])
     if verb == "job" and len(args) == 2 and args[0] == "stop" and unit_arg(1):
+        prepare()
         return projjobs.stop(args[1])
     if verb == "job" and args == ["status"]:
+        prepare()
         return {"ok": True, "jobs": projjobs.status(), "problems": []}
     if verb == "conflict" and len(args) == 2 and unit_arg(0) and args[1] in ("keep-server", "keep-far", "keep-both"):
+        prepare()
         return projjobs.resolve(args[0], args[1])
     if verb == "sync" and args == ["apply"]:
+        prepare()
         return projjobs.apply_timer()
     if verb == "preflight" and not args:
+        prepare()
         return projjobs.preflight(str(payload.get("spec") or ""), lambda spec: projstore.storage("size", "", {"spec": spec}))
     if verb == "branches" and len(args) == 1 and NAME.match(args[0]):
+        prepare()
         return branches(args[0])
     return {"ok": False, "problems": ["refused: %s" % " ".join(words)[:120]], "refused": True}
 
@@ -712,10 +727,9 @@ def serve():
     except ValueError:
         payload = {}
     payload = payload if isinstance(payload, dict) else {}
-    keep_copy(payload)
     run(["logger", "-t", "rig-projects", "serve: %s" % " ".join(words)[:160]], timeout=10)      # the verb's words only: a secret is on stdin
     try:
-        answer = handle(words, payload)
+        answer = handle(words, payload, prepare=lambda: keep_copy(payload))
     except Exception as error:                                       # noqa: BLE001 - the panel gets a reason, never a trace with a value in it
         answer = {"ok": False, "problems": ["%s: %s" % (type(error).__name__, str(error)[:200])]}
     print(json.dumps(answer, ensure_ascii=False))
