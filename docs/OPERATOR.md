@@ -963,12 +963,13 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   The kit's pair is rig-rename-kit's.
 - Why: owner, 2026-10-25: v2 = Storages and rclone sources, WebDAV, bisync, all from the panel, installed by the repo's scripts.
 
-### The task store `refs/rig/tasks` (bookkeeping design 2026-10-23, steps 1-4: built, INERT)
+### The task store `refs/rig/tasks` (bookkeeping design 2026-10-23; steps 1-9 in the tree, no project cut over)
 - Rule: a project's task files may live in the git reference `refs/rig/tasks` of its own repository (not a branch: clone, `push --all` and
   `branch` never see it), written ONLY by `rigcore.common.taskstore` (private index, `commit-tree`, one compare-and-swap `update-ref`; every
   write names the blob it expects per path, a stale one is refused "<rel> changed meanwhile"; the lock is `<git dir>/rig-tasks.lock`, stale
-  after 120 s; the bridge's script form puts payloads through files in chunks of at most 64 KB, never in arguments). Operator door:
-  `rig-taskstore {init,status,log,put,sync,replay,shadow}` (CT 109); `cutover` and `rollback` refuse until step 9.
+  after 120 s; the bridge's script form puts payloads through files in chunks of at most 64 KB, never in arguments). `commit` NEVER writes the
+  disk: the copy on disk is laid down by `sync` (and `rig-state`), and the pages of the panel write through `commit_copy` (= commit + sync).
+  Operator door: `rig-taskstore {init,status,log,put,sync,replay,shadow,cutover,rollback}` (CT 109).
 - Which revision a reader asks is decided in ONE place, `taskfile.place_rev` (where is the task now) and `taskfile.history_rev` (when did the file
   move). Until a project is listed in `RIG_TASKS_STORE_PROJECTS` (env or /etc/rig.conf, data) both are the base branch / HEAD: nothing reads the
   store yet. A reader whose revision does not resolve says UNKNOWN, never open or done (`taskfile.rev_sh` / `rev_resolves`).
@@ -992,6 +993,16 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   from the base while the store holds the file open is UNKNOWN plus one notice (`taskdone.gone_notice`). Until a project is listed nothing changes.
   `tests/test_task_store_readers.py` holds the proof (a fixture whose base has no `docs/TASKS`) and the ratchet: a new line that names `docs/TASKS`
   to git (`show`, `ls-tree`, `log`, `:(glob)`, `$BASE:docs/TASKS`) outside the owner fails it. A new reader goes through `rev_sh` / `show_script`.
+- Cut over to it (steps 5-9, pilot `components/vue-edit-form-inputs` on `task/studio-taskstore-pilot-20261129`, measured on CT 109 on 2026-11-29/30,
+  nothing installed): ONE base commit takes `docs/TASKS` and any tracked `docs/plans/PLAN-<task>*` out of the index (`git rm --cached`, the files stay
+  on disk as the store's copy) and writes `/docs/TASKS/` into the project's `.gitignore`; then `/etc/rig.conf` through `rigconf.set_values`; then `sync`.
+  Rooms see that copy as READ-ONLY (`canvasroots.tasks_copy_closed` reads the project's own `.gitignore` line, and the canvas guards, the
+  hook dispatcher's fail-closed rule and `shared-checkout-write-watch` ask the same question; a project on its branch keeps the carve-out it
+  always had).
+  A room's tree is seeded from the store at branch time (`git.seed_task_tree_script`), the panel's form editor writes the store with the blob it
+  read (`taskedit`, 409 `stale` on a form that moved meanwhile), and a merged task is closed in the store (`merge/finish`, `merge/conflicts`,
+  `taskclose`) instead of being moved out of the branch. Runbook: `docs/rig/taskstore-cutover-runbook.md`; the panel's dry pass
+  (`dispatch.mode` = `dry`) and the pause (`rig/rig-layout quiesce --apply`) are the operator's, and `cutover` says so. Exit codes: 0 done, 1 data or half done, 2 declined with nothing written.
 
 ### The core/rig split
 - Rule: `free-llm` (this repo) is the private rig; the publishable core (gateway, `providers.yaml`, catalogue,
