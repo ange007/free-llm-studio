@@ -139,7 +139,12 @@ for _key, _entry in HOSTS_CFG.get("hosts", {}).items():
 
 ROUTES_CFG = HOSTS_CFG.get("routes", {})
 SSH_BIN = ROUTES_CFG.get("ssh_bin", "ssh")
-WINSSH_BIN = ROUTES_CFG.get("winssh_bin", "/mnt/c/Windows/System32/OpenSSH/ssh.exe")
+# The client a host whose route is `winssh` connects with: this rig's Windows OpenSSH binary,
+# called by path from inside WSL because the hypervisor trusts the operator's Windows-side key.
+# It is a config value (rig/mcp/hosts.toml `winssh_bin`), and carries no default in code: a WSL
+# mount path is a fact of this rig's workstation, not a fact of every machine a rig can run on,
+# and a winssh host that names no client is a refusal, never a guess.
+WINSSH_BIN = ROUTES_CFG.get("winssh_bin")
 SSH_USER = ROUTES_CFG.get("user", "root")
 CONNECT_TIMEOUT = int(ROUTES_CFG.get("connect_timeout", 8))
 
@@ -196,7 +201,8 @@ def run_remote(
 ) -> dict[str, Any]:
     """Pipe `script` to `interpreter` on `host_key` over ssh. Returns stdout, stderr, exit_code and
     duration_s. Never raises for a remote failure — a non-zero exit_code or ssh's own error text is
-    the answer, not an exception; this only raises for an unknown host_key or a bad interpreter.
+    the answer, not an exception; this only raises for an unknown host_key, a bad interpreter,
+    or a winssh host whose client winssh_bin was left unset in rig/mcp/hosts.toml.
 
     `truncate_output=False` skips the compact-for-display truncation (used internally by
     run_remote_json/the panel helpers, which need the full body to parse it as JSON — truncating
@@ -211,7 +217,12 @@ def run_remote(
     else:
         raise ValueError(f"unsupported interpreter {interpreter!r}")
 
-    ssh_bin = WINSSH_BIN if host["route"] == "winssh" else SSH_BIN
+    if host["route"] == "winssh":
+        if not WINSSH_BIN:
+            raise ValueError("host %r uses the `winssh` route but winssh_bin is not set in rig/mcp/hosts.toml" % host_key)
+        ssh_bin = WINSSH_BIN
+    else:
+        ssh_bin = SSH_BIN
     cmd = [
         ssh_bin,
         "-o", "BatchMode=yes",

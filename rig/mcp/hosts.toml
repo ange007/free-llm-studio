@@ -12,6 +12,8 @@
 #   "winssh" - the Windows OpenSSH client, called by its full path from inside WSL. Only the
 #              hypervisor needs this: its authorized_keys trusts the operator's Windows-side key
 #              (C:\Users\<user>\.ssh\id_ed25519), not the key WSL's own `ssh` presents.
+#              `winssh_bin` carries no default in the code: a rig without this route leaves the
+#              key empty, and a winssh host that names no client is refused, never guessed.
 
 [routes]
 ssh_bin = "ssh"

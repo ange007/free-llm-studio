@@ -6,6 +6,7 @@ A move refuses a rig that rig-layout has not quiesced and a MEGAcmd server runni
 text (a canvas settings file holds a key); a resumed move has nothing left to do. `repo` renames the live literals and keeps history as
 written. Once the window has run (rigconf's default is the new name), no old literal is left outside history and the alias list.
 """
+import glob
 import json
 import os
 import re
@@ -21,6 +22,10 @@ ROOT = "/opt/data/projects"
 HV_OK = json.dumps({"quiesced": True, "timers_unmasked": [], "mount_masked": True, "guest": "stopped"})
 QUIESCED = {"systemctl is-active mega-cmd.service": [3, "inactive"], "systemctl show -p MainPID --value mega-cmd.service": [0, "0"],
             "pgrep -x mega-cmd-server": [1, ""], "systemctl is-enabled mega-cmd.service": [0, "masked"], "pct status 109": [0, "status: stopped"]}
+
+
+_real_isdir = os.path.isdir
+_real_glob = glob.glob
 
 
 def _kit():
@@ -350,6 +355,55 @@ def test_the_pc_part_reads_without_apply_and_names_the_checkout(capsys, tmp_path
     monkeypatch.setenv("HOME", str(tmp_path))                                  # no Claude folder of the test host's own is read
     _kit().pc_main([])
     assert capsys.readouterr().out.startswith("== pc: checkout ")
+
+
+def test_the_pc_part_never_globs_the_windows_side_without_a_wsl_mount(tmp_path, monkeypatch):
+    """`claude_dirs` used to glob `/mnt/c/Users/*/.claude/projects` unconditionally: the Windows side
+    of the owner's PC was looked for on every host the kit ran on, including a Linux box that has no
+    WSL mount at all (a glob there returns nothing, but the kind of host the path belongs to was
+    written into the code). The reason that glob exists is WSL's mount of the owner's C: drive, so
+    the mount is what decides now: with no `/mnt/c/Users` the Windows side is never reached for at
+    all, and with it the behavior is unchanged. The regression: the old code issues the glob whether
+    the mount is there or not (this test records every pattern handed to `glob.glob`)."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    kit = _kit()
+    mounted, globbed = [], []
+
+    def isdir(path):
+        if path == "/mnt/c/Users":
+            mounted.append(path)
+            return False                                    # this host has no Windows drive mounted
+        return _real_isdir(path)
+
+    monkeypatch.setattr(os.path, "isdir", isdir)
+    monkeypatch.setattr(glob, "glob", lambda pattern: globbed.append(pattern) or [])
+    try:
+        assert kit.claude_dirs() == [], "no Claude folder of either side, so nothing is listed"
+        assert mounted, "the mount is checked, once"
+        assert globbed == [], "with no mount there is no Windows glob at all"
+    finally:
+        monkeypatch.undo()
+
+
+def test_the_pc_part_still_reads_the_windows_side_through_the_mount(tmp_path, monkeypatch):
+    """The other half of the same contract: on the owner's WSL, where the C: drive really is mounted,
+    the Windows Claude folder is still found (its names derive from the path the same way the WSL
+    side's do). The mount and its glob are stubbed, so the real C: of wherever this runs is never
+    read: this passes identically on WSL and on a machine without one."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    kit = _kit()
+    mine = tmp_path / ".claude" / "projects" / ("home-u1-Domains-" + kit.OLD)
+    mine.mkdir(parents=True)
+    win_base = tmp_path / "c" / "Users" / "u1" / ".claude" / "projects"
+    win_dir = win_base / ("C--Users-u1-Domains-" + kit.OLD)
+    win_dir.mkdir(parents=True)
+    monkeypatch.setattr(os.path, "isdir", lambda path: True if path == "/mnt/c/Users" else _real_isdir(path))
+    monkeypatch.setattr(glob, "glob", lambda pattern, **kw: [str(win_base)] if pattern.startswith("/mnt/c/") else _real_glob(pattern, **kw))
+    try:
+        got = kit.claude_dirs()
+        assert got == [str(mine), str(win_dir)], got
+    finally:
+        monkeypatch.undo()
 
 
 def test_the_tool_reads_the_root_through_rigconf_and_spells_no_root():
