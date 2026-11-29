@@ -1097,7 +1097,11 @@ def test_the_outer_unit_cannot_pause_file_sync_for_a_nested_sibling(hostlib, arm
     out = g.enforce(arm(_req(project=target, unit="libs")), now=1000,
                     wall=lambda: 1000, read_pairs=lambda: [pair("p1", "libs")], runner=runner,
                     probe=lambda *a, **kw: {"reason": "mismatch", "head_branch": "hotfix"})
-    assert out["reason"].startswith("scope-"), out
+    # The exact reason is the point: the scope refuses the outer unit as *shared* - it owns the nested
+    # sibling project too, so pausing it cannot isolate this one (projguard counts the nested projects on
+    # the parent unit). A "scope-" prefix would also pass when the scope is silent and the endpoint's own
+    # coverage check (scope-project-coverage) refuses instead: a different rule, the same prefix.
+    assert out["reason"] == "scope-shared-pair", out
     assert commands == []
     assert not any(name.startswith(("guard/", "jobs/")) for name, _ in snapshot(hostlib["state"]))
 
