@@ -10,7 +10,8 @@ branch `installed`: docs/OPERATOR.md explains each of these.
 
 ## Shell: a script, not an inline quote
 
-A non-trivial shell command is code, not a quote. From the workstation every call crosses a
+A call is non-trivial if it owes a verdict or contains `|`, `\|`, `&&`, `$(`, backticks, or a
+quoted pattern - those are code, not a quote. From the workstation every call crosses a
 PowerShell → WSL boundary and, for anything on the rig, an SSH one after that, and that boundary
 has already broken inline command text here - an empty grep read as "no matches", a chain that
 stopped midway read as "done". Write it to a script file and run it with one fixed, single-quoted
