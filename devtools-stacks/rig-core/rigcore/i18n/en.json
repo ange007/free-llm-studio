@@ -858,6 +858,7 @@
  "review.reviewer.outcome_said": "{mark} The room has summed up: **{state}**",
  "review.reviewer.refuse_empty_branch": "branch `{branch}` carries nothing - nothing to read",
  "review.reviewer.refuse_no_branch": "there is no branch - nothing to read",
+ "review.reviewer.refuse_open_blocker": "branch `{branch}` still owes the blocker of an earlier attempt ({what}): `{check}` has no green the runner attested for head {head} - a review reads it once the room proved it",
  "review.reviewer.refuse_void": "reviewers already visited branch `{branch}`: {started}, verdicts from them: {verdicts} - that is {void} without a single word, and the limit is {limit}",
  "review.reviewer.refuse_rounds": "this record has had {rounds} review rounds, the cap is {limit}: no further reviewer, the owner decides",
  "review.reviewer.rounds_capped": "{rounds} review rounds on this branch and no approval that held: no further reviewer, the task waits for you (merge, a fix note or park)",

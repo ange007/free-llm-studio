@@ -858,6 +858,7 @@
  "review.reviewer.outcome_said": "{mark} Кімната підбила підсумок: **{state}**",
  "review.reviewer.refuse_empty_branch": "гілка `{branch}` нічого не несе - читати нічого",
  "review.reviewer.refuse_no_branch": "гілки немає - читати нічого",
+ "review.reviewer.refuse_open_blocker": "гілка `{branch}` ще висить відкритим блокером попередньої спроби ({what}): у `{check}` немає зеленого, яке запускач засвідчив для голови {head} - рев'ю прочитає її, щойно кімната це доведе",
  "review.reviewer.refuse_void": "на гілку `{branch}` уже ходило рев'юверів: {started}, вердиктів звідти: {verdicts} - тобто {void} без жодного слова, а межа {limit}",
  "review.reviewer.refuse_rounds": "цей запис мав уже {rounds} кіл рев'ю, межа {limit}: нового рев'ювера не ставлю, вирішує власник",
  "review.reviewer.rounds_capped": "{rounds} кіл рев'ю на цій гілці і жодного схвалення, що втрималось: нового рев'ювера не буде, задача чекає на тебе (злити, нотатка з правками або відкласти)",
