@@ -61,6 +61,10 @@ def test_the_compose_file_publishes_4096_and_mounts_the_projects_as_the_canvas_d
 
 def test_rig_stack_env_plans_the_opencode_env_and_fixes_the_password_to_opencode(monkeypatch, tmp_path):
     mod = load(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rig-stack-env"), "rig_stack_env_oc")
+    # a bare checkout reads no rig.conf of the host's own, and the address the host derives is the documentation one: the plan is
+    # the host's fact, not this repository's rig, so nothing asserted below can depend on the machine the test runs on
+    monkeypatch.setenv("RIG_CONF", str(tmp_path / "no-rig.conf"))
+    monkeypatch.setattr(mod, "host_addr", lambda: "192.0.2.10")
     rows = {name: (how, value) for stack, name, how, value, _w in mod.plan() if stack == "opencode"}
     assert {n: h for n, (h, _v) in rows.items()} == {"FREE_LLM_URL": "fill", "WORKSPACE_ROOT": "fill", "PROJECTS_ROOT": "fill",
                                                      "OPENCODE_SERVER_PASSWORD": "fill", "FREE_LLM_KEY": "declare", "FREE_LLM_ASSESSMENT_TOKEN": "declare",
@@ -75,7 +79,8 @@ def test_rig_stack_env_plans_the_opencode_env_and_fixes_the_password_to_opencode
     assert mod.is_secret("RIG_OPS_TOKEN") and rows["RIG_OPS_TOKEN"] == ("declare", "")
     url = rows["RIG_OPS_URL"][1]
     assert rows["RIG_OPS_URL"][0] == "fill" and url.endswith(":%d/mcp" % mod.RIG_OPS_PORT)
-    assert url.startswith("http://") and "192.168." not in url and "127.0.0.1" not in url            # routable from inside a container, not this repo's own rig
+    assert url == "http://192.0.2.10:%d/mcp" % mod.RIG_OPS_PORT        # rig.conf RIG_OPS_URL beats it, else the host's own address and the route port
+    assert url.startswith("http://") and "192.168." not in url and "127.0.0.1" not in url            # routable from inside a container, never the repo's own rig (no literal of it in the source: the address ratchet test holds that)
 
 
 def test_traefik_logs_in_for_the_browser_with_the_password_the_contract_fixes():

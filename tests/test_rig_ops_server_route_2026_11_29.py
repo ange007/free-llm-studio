@@ -109,6 +109,10 @@ def test_the_route_server_is_built_on_its_own_address_port_and_path_with_the_one
 
 
 def test_a_token_in_the_serve_file_is_the_one_the_route_demands_and_the_environment_outranks_it(ops, monkeypatch, tmp_path):
+    # a bare checkout means the host's own serve file is not there: point the door at a path that is not, and drop the
+    # environment. Reading the live /etc/rig-ops/token.env here would put a real bearer in a test's output.
+    monkeypatch.delenv("RIG_OPS_TOKEN", raising=False)
+    monkeypatch.setattr(ops, "SERVE_TOKEN_FILE", str(tmp_path / "absent.env"))
     assert ops._serve_token() == "", "in a bare checkout no token file and no env mean no bearer"
 
     token_file = tmp_path / "token.env"
