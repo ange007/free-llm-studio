@@ -103,6 +103,19 @@ def test_a_selection_is_applied_as_the_projects_pin_and_nothing_else(reg, bp, bs
     assert state == bs.PINNED and value == {"project": "proj", "branch": "main", "revision": 1}
 
 
+def test_lost_ssh_does_not_release_the_durable_pin_fence(reg, bp, bs, ba, tmp_path):
+    pv = _preview(reg, bp)
+    path = tmp_path / "projects" / ".rig-leases" / "autopause" / "proj.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"id": "req-lost-ssh", "project": "proj", "issued": 1}), encoding="utf-8")
+    writes = []
+    got = ba.apply_selection("proj", "main", _mirror_answer(), pv["digest"], census=lambda: [],
+                             pin=lambda *args: (writes.append(args), 1))
+    assert got.get("refused") == "lock_busy", got
+    assert not writes
+    _unpinned_at_zero(bs)
+
+
 def test_the_same_selection_applied_twice_lands_once_and_the_second_is_stale(reg, bp, bs, ba):
     # Without the digest check the second apply would ride its own first pin back onto the store (a no-op the owner
     # never confirmed): the carried digest is the revision's receipt, and it must refuse.

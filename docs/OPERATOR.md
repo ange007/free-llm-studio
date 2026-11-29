@@ -4073,6 +4073,22 @@ Review of 2026-11-20 (the owner): `litellm-health-test` removed (criteria missed
 - Why: 2026-11-06 an agent checked out `spike/fabric-objects-agent` in pie-js's canonical tree; with no declared base the base rule followed
   the checkout for ~30 min and readers of the tree's files read the spike's.
 
+### Sync guard: monitor only (2026-11-29)
+- The host pause helper requires the full authorization (id, project, unit, pin and revision, observed mismatch
+  branch, and issue time) on the shared projects lease mount. The future issuer must arm it under the project
+  policy lock. Managed pin writes and base advances refuse while it exists, even after an SSH disconnect or a
+  lease timeout. A deferred reply does not release the fence. The host clears the exact authorization under
+  its execution lock after storing a verified terminal receipt. Future cancellation must use the same lock
+  and fence late delivery. Issuance, fenced cancellation and guarded resume are
+  unwired; `rig-projects serve` refuses `autopause enforce`.
+- The fence orders managed writers. Shell Git, PC writes, and other out-of-band changes do not honor it.
+  MEGAcmd revalidates after the final pair read under the adapter lock. The existing rclone seam waits on its
+  own locks and has no pre-hold validation callback. That race must be closed before exposure to checkouts
+  that can be changed outside the managed paths.
+- An unconfirmed stop remains pending; retry the same authorization to verify death and cleanup. The host
+  retains receipts under a single admission lock. An incomplete receipt from the earlier prototype cannot
+  authorize a retry and requires reconciliation before use; do not infer completion from its age.
+
 ### opencode web on CT 109 (2026-11-09)
 - Rule: `devtools-stacks/opencode/` is a rig stack (`/opt/stacks/opencode`, container `opencode`, port 4096 on CT 109, `http://opencode.local` through traefik). Everything is
   installed by `rig/rig-ship`: the stack files are plain writes to CT 109, `rig-stack-env` writes its `.env` (FREE_LLM_URL, WORKSPACE_ROOT, PROJECTS_ROOT from rig.conf; a

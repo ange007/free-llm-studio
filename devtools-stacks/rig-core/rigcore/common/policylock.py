@@ -90,6 +90,17 @@ def _lease_key(project):
     return _KEY_PREFIX + str(project).replace("/", "__")
 
 
+def _check_autopause_fence(base, project):
+    # Acquiring the policy lease orders this read with issuance. SSH disconnects and lease expiry
+    # cannot clear the separate authorization; all managed pin and base writes honor it.
+    try:
+        pending = _source.autopause_fence(base, project)
+    except (OSError, ValueError) as error:
+        raise PolicyBusy(project, "the autopause fence could not be verified") from error
+    if pending is not None:
+        raise PolicyBusy(project, "pending autopause authorization")
+
+
 @contextlib.contextmanager
 def policy_held(project, wait=None, minutes=None):
     """Hold `project`'s base pin policy lock (the module's docstring says what it serializes and the order it
@@ -107,6 +118,7 @@ def policy_held(project, wait=None, minutes=None):
     if mine is None:
         mine = _LOCAL.held = {}
     if mine.get(key):
+        _check_autopause_fence(base, project)
         mine[key] += 1
         try:
             yield
@@ -132,6 +144,7 @@ def policy_held(project, wait=None, minutes=None):
         time.sleep(POLL)
     mine[key] = 1
     try:
+        _check_autopause_fence(base, project)
         yield
     finally:
         mine.pop(key, None)
