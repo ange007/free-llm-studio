@@ -83,6 +83,7 @@ LEGACY_OH_PORT = 3000          # openhands-serve.service, the legacy server the 
 BRIDGE_HOOK_PORT = 8099        # studio-bridge's webhook listener (docker-internal; nothing publishes it)
 PANEL_PORT = 8099              # review-server, on the devtools host: the panel the bridge and conversation-mcp ask for a key and a lane switch
 PLAYWRIGHT_PORT = 8931         # playwright-mcp's published port, and the one its allow list is keyed on
+RIG_OPS_PORT = 8941           # rig-ops-mcp.service: the streamable-http route the server publishes for the opencode container
 
 
 def budget_flag():
@@ -255,6 +256,7 @@ def plan():
     lang = rigconf.get("DEFAULT_LANG", "en")
     addr = host_addr()
     panel_url = rigconf.get("PANEL_URL", "") or "http://%s:%d" % (addr, PANEL_PORT)
+    rig_ops_url = rigconf.get("RIG_OPS_URL", "") or "http://%s:%d/mcp" % (addr, RIG_OPS_PORT)
 
     canvas_env = env_read(os.path.join(STACKS, "agent-canvas", ".env"))
     session_key = canvas_env.get("LOCAL_BACKEND_API_KEY", "")
@@ -338,6 +340,13 @@ def plan():
         ("opencode", "MCP_PROXMOX_TOKEN", "declare", "", "yours: the bearer of the proxmox MCP server (opencode.json mcp.servers.proxmox)"),
         ("opencode", "MCP_SERVER_TOKEN", "declare", "", "yours: the bearer of the server MCP (docker host and Proxmox maintenance; opencode.json mcp.servers.server)"),
         ("opencode", "MCP_HASS_TOKEN", "declare", "", "yours: a Home Assistant long-lived access token (opencode.json mcp.servers.hass)"),
+        # The rig-ops MCP server over the devtools host's own http route: the operator's "debug the rig"
+        # door, which does not go through WSL or ssh at all. The URL is the operator's to give (rig.conf
+        # RIG_OPS_URL, else this host's address and the route port); the bearer is theirs and is declared
+        # empty and left alone here - the server mints it (rig-ops-mcp token) and the container reads it
+        # from the token file through the stack's env_file.
+        ("opencode", "RIG_OPS_TOKEN", "declare", "", "yours: the bearer of the rig-ops MCP server over the server's own http route (devtools-stacks/opencode/opencode.json, mcp.servers.rig-ops)"),
+        ("opencode", "RIG_OPS_URL", "fill", rig_ops_url, "the rig-ops MCP server over the server's own http route (rig.conf RIG_OPS_URL, else this host's address and the route port)"),
     ]
     return rows
 

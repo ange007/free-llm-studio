@@ -30,8 +30,15 @@ def ops(monkeypatch):
             return lambda fn: fn
     fake = types.ModuleType("mcp.server.fastmcp")
     fake.FastMCP = FastMCP
-    for name in ("mcp", "mcp.server"):
+    for name in ("mcp", "mcp.server", "mcp.server.auth"):
         monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    _stub = type("_Stub", (), {"__init__": lambda self, *a, **k: None})
+    provider = types.ModuleType("mcp.server.auth.provider")
+    provider.TokenVerifier, provider.AccessToken = _stub, _stub
+    monkeypatch.setitem(sys.modules, "mcp.server.auth.provider", provider)
+    settings = types.ModuleType("mcp.server.auth.settings")
+    settings.AuthSettings = _stub
+    monkeypatch.setitem(sys.modules, "mcp.server.auth.settings", settings)
     monkeypatch.setitem(sys.modules, "mcp.server.fastmcp", fake)
     loader = importlib.machinery.SourceFileLoader("rig_ops_room_resolver_test", RIG_OPS)
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader("rig_ops_room_resolver_test", loader))

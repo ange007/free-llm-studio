@@ -29,11 +29,22 @@ def ops(monkeypatch):
 
         def tool(self, *a, **k):
             return lambda fn: fn
+
+    class _Stub:
+        def __init__(self, *a, **k):
+            pass
     fake = types.ModuleType("mcp.server.fastmcp")
     fake.FastMCP = FastMCP
-    for name in ("mcp", "mcp.server"):
+    for name in ("mcp", "mcp.server", "mcp.server.auth"):
         monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    provider = types.ModuleType("mcp.server.auth.provider")
+    provider.TokenVerifier, provider.AccessToken = type("TokenVerifier", (), {}), type("AccessToken", (), {})
+    monkeypatch.setitem(sys.modules, "mcp.server.auth.provider", provider)
+    settings = types.ModuleType("mcp.server.auth.settings")
+    settings.AuthSettings = _Stub
+    monkeypatch.setitem(sys.modules, "mcp.server.auth.settings", settings)
     monkeypatch.setitem(sys.modules, "mcp.server.fastmcp", fake)
+    monkeypatch.delenv("RIG_OPS_TOKEN", raising=False)
     loader = importlib.machinery.SourceFileLoader("rig_ops_winssh_bin_test", RIG_OPS)
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader("rig_ops_winssh_bin_test", loader))
     loader.exec_module(module)

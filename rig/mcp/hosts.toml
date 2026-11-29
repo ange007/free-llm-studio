@@ -14,6 +14,12 @@
 #              (C:\Users\<user>\.ssh\id_ed25519), not the key WSL's own `ssh` presents.
 #              `winssh_bin` carries no default in the code: a rig without this route leaves the
 #              key empty, and a winssh host that names no client is refused, never guessed.
+#
+# panel mode (see [panel] below): how a tool reaches the review panel. The token is read off the
+# panel host's disk on BOTH routes and never travels back: "local" reads it in this process and
+# calls 127.0.0.1, "ssh" reads it inside a script piped over ssh (the operator's PC, which is not
+# the panel host), "auto" picks by whether [panel] host names this machine (the server route runs on
+# the box that publishes it, so it picks "local"; a rig without ssh keys anywhere still reaches the panel).
 
 [routes]
 ssh_bin = "ssh"
@@ -55,6 +61,7 @@ port = 8099
 token_file = "/var/lib/review-server/panel-token"
 snapshot_dir = "/opt/stacks/studio-bridge/data/run-snapshots"
 cards_dir = "/opt/stacks/studio-bridge/data/run-snapshots/cards"
+mode = "auto"
 # {cid} is the room's dashed uuid; {cid_nodash} the same uuid with the dashes stripped, which is
 # how agent-canvas names its own conversation directories.
 canvas_events_dir = "/root/.openhands-canvas/agent-canvas/conversations/{cid_nodash}/events"
@@ -67,6 +74,20 @@ config_path = "/etc/litellm/config.yaml"
 port = 4000
 reliability_json = "/etc/litellm/reliability.json"
 model_refusals_bin = "/usr/local/bin/model-refusals"
+
+[serve]
+# The HTTP route: what `rig_ops.py --http` listens on, and the one bearer it demands. A machine that
+# publishes the route (rig-ops-mcp.service) states its own values here; the address a client
+# dials is rig.conf's RIG_OPS_URL, which rig-stack-env writes into the opencode stack's .env for
+# `opencode.json`'s `{env:RIG_OPS_URL}` - one endpoint, stated on each side where it is read.
+addr = "0.0.0.0"
+port = 8941
+path = "/mcp"
+# The bearer, as a 0600 `KEY=value` file written by `rig-ops-mcp token` (the unit's ExecStartPre calls
+# it, so a fresh host mints its own; rig-stack-env declares the same name, empty, in the opencode
+# stack's .env). The file, never an argument, never a log line; RIG_OPS_TOKEN in the environment wins
+# when a run sets it by hand.
+token_file = "/etc/rig-ops/token.env"
 
 [deploy_repo_root]
 # rig_ops.py is at rig/mcp/rig_ops.py; the repo root is two levels up from there.
@@ -147,6 +168,16 @@ live_path = "/opt/stacks/studio-bridge/bridge.py"
 repo_path = "devtools-stacks/host-scripts/review-server"
 host = "devtools"
 live_path = "/usr/local/bin/review-server"
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/host-scripts/rig-ops-mcp"
+host = "devtools"
+live_path = "/usr/local/bin/rig-ops-mcp"
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/systemd/rig-ops-mcp.service"
+host = "devtools"
+live_path = "/etc/systemd/system/rig-ops-mcp.service"
 
 [[deploy_parity]]
 # rig-core-2026-09-29-step-00: goal-watch.py was missing from this map entirely - it loads

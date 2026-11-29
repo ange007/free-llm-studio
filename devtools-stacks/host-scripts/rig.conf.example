@@ -59,6 +59,10 @@ RIG_API_PORT=4010
 # Devtools host: the MCP endpoints, dialled from inside containers, so routable addresses, not service names.
 SK_MCP_URL=http://DEVTOOLS_HOST_ADDRESS:8933/mcp
 WEBSEARCH_MCP_URL=http://DEVTOOLS_HOST_ADDRESS:8937/mcp
+# The rig-ops MCP server over this host's own HTTP route (no WSL, no ssh): the operator's "debug the rig" door,
+# published by rig-ops-mcp.service (rig/mcp/rig_ops.py --http). Port and path match [serve] in rig/mcp/hosts.toml;
+# the bearer it asks for is a 0600 file (/etc/rig-ops/token.env), never written here.
+#RIG_OPS_URL=http://DEVTOOLS_HOST_ADDRESS:8941/mcp
 # App host: the machine the code actually runs on (the one the serverkit-mcp ssh key is authorised on).
 APPHOST=APP_HOST_ADDRESS
 # The lanes the canvas gets one LLM profile for.

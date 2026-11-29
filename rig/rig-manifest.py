@@ -169,6 +169,7 @@ HOST_SCRIPTS = [
     ("project-map", "describe any project from its files, on detectors rather than one framework's shape"),
     ("shared-map-gen", "the shared-dependency map, from what the projects declare"),
     # this rig, and the next one
+    ("rig-ops-mcp", "mint and check the bearer of the rig-ops HTTP route on the panel host; the one secret the route asks for"),
     ("rig.conf", "the few facts that differ between rigs - shipped with neutral defaults, see `defaults` below"),
     ("rigconf.py", "how bash and python read them, environment first"),
     ("envfile.py", "the one reader and writer of every KEY=value file (.env, rig.conf): one quote rule, mode before content"),
@@ -200,6 +201,7 @@ HOST_SCRIPTS = [
 # The units, one by one, for the same reason `core-manifest.py` names its own: that directory holds 71
 # files and most of them belong to the other half.
 UNITS = [
+    ("rig-ops-mcp.service", "the rig-ops MCP server's own http route, on the panel host"),
     ("canvas-lane-follow.service", "follow the working lane"),
     ("canvas-lane-follow.timer", "and keep following it"),
     ("canvas-watch.service", "the canvas watchdog"),

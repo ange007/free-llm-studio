@@ -7,21 +7,25 @@
 #     "pyyaml",
 # ]
 # ///
-"""rig-ops: an MCP server for the operator (Claude Code on the owner's Windows PC) to configure,
-debug and read errors of the free-llm rig, over stdio.
+"""rig-ops: an MCP server for the operator to configure, debug and read errors of the free-llm rig.
 
-Why this exists: without it, "debug the rig" means writing an ad-hoc bash script, scp-ing it through
-a chain of shells (`wsl bash -lc 'ssh host bash -c "..."'`), and fighting nested quoting the whole
-way. Every tool here instead pipes a script over stdin to a plain `ssh host bash -s` (or
-`... python3 -`) — the command text never passes through a second shell, so there is nothing to
-quote wrong.
+Two transports, one server. stdio is the operator's own process (Claude Code on the owner's Windows
+PC, run by `bash run-rig-ops.sh` from .mcp.json): every tool here instead pipes a script over stdin to
+a plain `ssh host bash -s` (or `... python3 -`) — the command text never passes through a second shell,
+so there is nothing to quote wrong.
 
-Runs under WSL via `uv run --script`. See rig/mcp/README.md for how it is registered in .mcp.json,
-what each tool does, and how to add a log source or a deploy-parity entry without touching this file.
+`--http` is the route that does not need the operator at all: a container (the opencode stack) calling
+the server's own host, where the panel lives next door. That is why the same server can be the
+operator's door and the server's door - and why on the machine that publishes the route the panel
+tools reach the panel through this process's own loop, with the token read off that machine's disk.
+
+Runs under WSL via `uv run --script` (stdio) or via its launcher (`bash run-rig-ops.sh --http` from
+`rig-ops-mcp.service`). See rig/mcp/README.md for how it is registered in .mcp.json, what each tool
+does, and how to add a log source or a deploy-parity entry without touching this file.
 
 No host address is hardcoded below: they come from devtools-stacks/host-scripts/rig.conf (where it
-has them) and rig/mcp/hosts.toml (for the rest, plus the small maps for log sources and deploy
-parity). A second rig reusing rig-ops swaps those two files, not this one.
+has them) and rig/mcp/hosts.toml (for the rest, plus the small maps for log sources, the panel and the
+serve). A second rig reusing rig-ops swaps those two files, not this one.
 """
 
 from __future__ import annotations
@@ -35,10 +39,13 @@ import re
 import secrets
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any, Optional
 
@@ -53,6 +60,8 @@ try:
 except ModuleNotFoundError:  # Python 3.10
     import tomli as tomllib  # type: ignore[no-redef]
 
+from mcp.server.auth.provider import AccessToken, TokenVerifier  # the bearer check: FastMCP answers 401 itself
+from mcp.server.auth.settings import AuthSettings
 from mcp.server.fastmcp import FastMCP
 
 # --------------------------------------------------------------------------------------------
@@ -153,6 +162,77 @@ GATEWAY_CFG = HOSTS_CFG.get("gateway", {})
 LOGS_CFG: dict[str, Any] = HOSTS_CFG.get("logs", {})
 DEPLOY_PARITY_CFG: list[dict[str, Any]] = HOSTS_CFG.get("deploy_parity", [])
 DEPLOY_PARITY_TREE_CFG: list[dict[str, Any]] = HOSTS_CFG.get("deploy_parity_tree", [])
+
+SERVE_CFG: dict[str, Any] = HOSTS_CFG.get("serve", {})
+SERVE_ADDR = os.environ.get("RIG_OPS_ADDR") or SERVE_CFG.get("addr") or "0.0.0.0"
+SERVE_PORT = int(os.environ.get("RIG_OPS_PORT") or SERVE_CFG.get("port") or 8941)
+SERVE_PATH = os.environ.get("RIG_OPS_PATH") or SERVE_CFG.get("path") or "/mcp"
+SERVE_TOKEN_FILE = os.environ.get("RIG_OPS_TOKEN_FILE") or SERVE_CFG.get("token_file") or "/etc/rig-ops/token.env"
+# What FastMCP needs to serve a bearer-checked streamable-http route: the (OAuth-shaped) settings
+# object that carries the one-token auth - and the SDK refuses to mount the token_verifier without it
+# (`Cannot specify auth_server_provider or token_verifier without auth settings`), which is a startup
+# refusal, not a runtime feature. No OAuth authorization server is mounted (no auth_server_provider):
+# this route is a one-bearer secret, and the SDK only uses the issuer/resource to build OAuth metadata.
+SERVE_AUTH = AuthSettings(
+    issuer_url="http://127.0.0.1:%d" % SERVE_PORT,
+    resource_server_url="http://127.0.0.1:%d%s" % (SERVE_PORT, SERVE_PATH),
+    validate_token_resource=False,          # the one bearer this host minted is the one the verifier compares
+)
+
+# The panel's own access mode: how a tool reaches the panel from THIS process. "auto" (the shipped
+# default) reads the token in-process and calls 127.0.0.1 when the panel host names this machine, and
+# over ssh otherwise - the operator's PC, which names nothing local, takes the ssh route; the
+# rig-ops-mcp.service server route, which runs on the panel host itself, takes the local one. "local"
+# and "ssh" force either (a rig may name a loopback panel without a [hosts.*] row for it).
+PANEL_MODE = (PANEL_CFG.get("mode") or "auto").strip().lower() or "auto"
+if PANEL_MODE not in ("auto", "local", "ssh"):
+    PANEL_MODE = "auto"
+
+
+def _local_addresses() -> set:
+    """The addresses that name THIS machine, loopback included - what the panel host's `host` has to
+    be for a tool running here to reach it without ssh. A machine that holds no ssh key to the panel
+    is exactly the server route, so this branch is the one that has to work there. A hostname that
+    resolves through a loopback alias (measured on the host that publishes the route: the name
+    resolved to 127.0.1.1 while the box answered on its LAN interface) is a resolution quirk, not the
+    machine's own answer, so the addresses this box's own route selects are collected as well -
+    stdlib only, and a UDP connect picks a route without sending a packet that would leave the box."""
+    out = {"127.0.0.1", "::1", "localhost"}
+    name = socket.gethostname()
+    try:
+        out.update(info[4][0].split("%")[0].strip("[]") for info in socket.getaddrinfo(name, None))
+    except OSError:
+        pass
+    try:
+        out.add(socket.gethostbyname(name))
+    except OSError:
+        pass
+    for family, destination in ((socket.AF_INET, ("192.0.2.0", 9)), (socket.AF_INET6, ("100::", 9))):
+        try:
+            sock = socket.socket(family, socket.SOCK_DGRAM)
+            try:
+                sock.connect(destination)
+                out.add(str(sock.getsockname()[0]).split("%")[0].strip("[]"))
+            finally:
+                sock.close()
+        except OSError:
+            pass
+    return out
+
+
+def _panel_address() -> str:
+    """The panel host's own address: a resolved [hosts.*] address, or the raw name when no
+    [hosts.*] row names it (a rig may name a loopback panel with no host row for it)."""
+    key = PANEL_CFG.get("host") or "devtools"
+    return str(HOSTS.get(key, {}).get("address") or key)
+
+
+def panel_local() -> bool:
+    """Does THIS process reach the panel without ssh: the local route (a `local` mode, or `auto` with
+    a panel address that names this machine). Read at every call, not cached at import: a process on
+    a machine whose own address changes (a new ip from dhcp) still takes the right route, and a test
+    can state the machine it runs on."""
+    return PANEL_MODE == "local" or (PANEL_MODE == "auto" and _panel_address() in _local_addresses())
 
 # --------------------------------------------------------------------------------------------
 # Secrets never leave this process. Every tool's output is passed through redact() before it is
@@ -276,9 +356,54 @@ def _panel_token_script() -> str:
     return f'cat {PANEL_CFG.get("token_file", "/var/lib/review-server/panel-token")} 2>/dev/null'
 
 
+def _panel_token() -> str:
+    """The panel's own bearer, read off THIS machine's disk (the panel host's file) when the local
+    route is the one in force - as it is on the machine that publishes the rig-ops HTTP route, the
+    server route. The token never crosses back out of this process, not even over ssh: only the
+    response body does. Empty when the file is absent or unreadable (the panel then answers 401)."""
+    if not panel_local():
+        return ""
+    try:
+        return Path(PANEL_CFG.get("token_file", "/var/lib/review-server/panel-token")).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _panel_request(method: str, path: str, body: Optional[dict[str, Any]] = None, timeout: int = 30) -> Any:
+    """Call a panel endpoint over http on the local machine (127.0.0.1), the route a tool takes when
+    it runs on the panel host itself - the panel is always 127.0.0.1 from the panel host, whatever its
+    routable name. `body` travels as a JSON payload; a refusal (HTTP 422: a task the panel refuses with
+    every finding) returns the panel's own JSON answer rather than raising it away."""
+    port = PANEL_CFG.get("port", 8099)
+    url = "http://127.0.0.1:%d%s" % (port, path)
+    token = _panel_token()
+    if not token:
+        return {"_error": "panel request failed",
+                "reason": "no panel token read off %s" % PANEL_CFG.get("token_file", "/var/lib/review-server/panel-token")}
+    payload = json.dumps(body) if body is not None else None
+    request = urllib.request.Request(url, data=payload.encode("utf-8") if payload is not None else None, method=method)
+    request.add_header("X-Panel-Token", token)
+    if payload is not None:
+        request.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as answer:
+            text = answer.read().decode("utf-8")
+    except urllib.error.HTTPError as error:
+        text = error.read().decode("utf-8") or ""           # a refusal's body is the answer; the token is never in it
+    except Exception as error:                              # noqa: BLE001 - a debug tool reports the failure, not a traceback
+        return {"_error": "panel request failed", "reason": "%s: %s" % (error.__class__.__name__, str(error)[:200])}
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return {"_error": "panel returned non-JSON", "body": truncate(text, 2000)}
+
+
 def _panel_get(path: str, timeout: int = 20) -> Any:
     """GET a panel endpoint from inside the panel's own host (127.0.0.1), carrying the token read
-    off disk there. The token itself never crosses back to us; only the response body does."""
+    off disk there - or, on the server route, off this process's disk (the host it runs on). The token
+    itself never crosses back to us; only the response body does."""
+    if panel_local():
+        return _panel_request("GET", path, None, timeout=timeout)
     port = PANEL_CFG.get("port", 8099)
     script = (
         "T=$(" + _panel_token_script() + ")\n"
@@ -286,7 +411,7 @@ def _panel_get(path: str, timeout: int = 20) -> Any:
         f'"http://127.0.0.1:{port}{path}"\n'
     )
     r = run_remote(PANEL_CFG.get("host", "devtools"), script, interpreter="bash", timeout=timeout,
-                    truncate_output=False)
+                   truncate_output=False)
     if r["exit_code"] != 0 or not r["stdout"].strip():
         return {"_error": "panel request failed", **{**r, "stdout": truncate(r["stdout"]), "stderr": truncate(r["stderr"])}}
     try:
@@ -296,6 +421,8 @@ def _panel_get(path: str, timeout: int = 20) -> Any:
 
 
 def _panel_post(path: str, body: dict[str, Any], timeout: int = 30) -> Any:
+    if panel_local():
+        return _panel_request("POST", path, body, timeout=timeout)
     port = PANEL_CFG.get("port", 8099)
     payload = json.dumps(body)
     # The body travels as a quoted here-document: bash expands nothing in it, so a `$` or a backtick in a task's text (markdown has both) is data, not a command
@@ -319,8 +446,62 @@ def _panel_post(path: str, body: dict[str, Any], timeout: int = 30) -> Any:
 # --------------------------------------------------------------------------------------------
 # MCP server
 # --------------------------------------------------------------------------------------------
+#
+# Two transports, one server. `mcp.run()` (stdio) is the operator's route: the PC that runs it names
+# no panel host locally, so panel_local() is False and every panel call goes over ssh. `--http` serves
+# the same tools over streamable-http on [serve] - the route a container calls, and the reason this
+# server can run on the rig's own host at all (the opencode container holds no python, and no WSL
+# exists there): the machine that publishes the route IS the panel host, so the panel tools take the
+# local branch above and the panel's own token never leaves it, not even over ssh.
 
-mcp = FastMCP("rig-ops")
+
+def _serve_token() -> str:
+    """The bearer the HTTP route demands: the environment first, else the [serve] token_file's own
+    `RIG_OPS_TOKEN` line. Empty means the route has no token configured - it then refuses to serve
+    rather than answer a request that carries none."""
+    value = (os.environ.get("RIG_OPS_TOKEN") or "").strip()
+    if value:
+        return value
+    try:
+        return (_load_rigconf(Path(SERVE_TOKEN_FILE)).get("RIG_OPS_TOKEN") or "").strip()
+    except OSError:
+        return ""
+
+
+def _bearer_verifier(expected: str) -> Any:
+    """FastMCP's own auth hook, accepting exactly this one bearer: the SDK answers 401 to anything
+    else (a request with no Authorization header included) before a tool is reached. The comparison
+    is constant-time, and the token is never logged, echoed or returned by a tool."""
+    import hmac
+
+    class _OneBearer(TokenVerifier):
+        async def verify_token(self, token: str) -> Optional[AccessToken]:
+            if token and secrets.compare_digest(token, expected):
+                return AccessToken(token=token, client_id="rig-ops", scopes=[], expires_at=None)
+            return None
+
+    return _OneBearer()
+
+
+SERVE_TOKEN = _serve_token()
+SERVE_AUTH_ERROR = ""                       # set when a token is configured but this SDK cannot check one
+if SERVE_TOKEN:
+    try:
+        _SERVE_VERIFIER: Any = _bearer_verifier(SERVE_TOKEN)
+    except Exception as error:              # noqa: BLE001 - an older SDK: the route refuses to serve
+        _SERVE_VERIFIER = None
+        SERVE_AUTH_ERROR = "%s: %s" % (error.__class__.__name__, error)
+else:
+    _SERVE_VERIFIER = None
+
+mcp = FastMCP(
+    "rig-ops",
+    host=SERVE_ADDR,
+    port=SERVE_PORT,
+    streamable_http_path=SERVE_PATH,
+    auth=SERVE_AUTH,                         # required by the SDK when a token_verifier is mounted
+    token_verifier=_SERVE_VERIFIER,          # None on the stdio route (the process's own stdin is its door)
+)
 
 
 # ---- read tools --------------------------------------------------------------------------
@@ -1931,6 +2112,18 @@ def _similar_recent(project: str, fields: dict[str, Any]) -> list[str]:
 
 if __name__ == "__main__":
     if "--check" in sys.argv[1:]:                       # `rig-ops --check`: the file loaded (hosts.toml, rig.conf, the rig's task and mask modules) - what a launcher asks before it serves
-        print("rig-ops ok: %d hosts, %d log sources" % (len(HOSTS), len(LOGS_CFG)))
+        print("rig-ops ok: %d hosts, %d log sources, panel %s (%s)"
+              % (len(HOSTS), len(LOGS_CFG), "local" if panel_local() else "ssh", _panel_address()))
+        sys.exit(0)
+    if "--http" in sys.argv[1:]:                        # the server route: the same tools over streamable-http, one bearer
+        if not SERVE_TOKEN:
+            sys.exit("rig-ops: no token for the http route (%s holds no RIG_OPS_TOKEN and the "
+                     "environment names none); refusing to serve an unauthenticated route" % SERVE_TOKEN_FILE)
+        if _SERVE_VERIFIER is None:
+            sys.exit("rig-ops: this SDK cannot check a bearer token (%s); refusing to serve an "
+                     "unauthenticated route" % (SERVE_AUTH_ERROR or "no token verifier available"))
+        if SERVE_AUTH_ERROR:
+            sys.exit("rig-ops: bearer check unavailable (%s)" % SERVE_AUTH_ERROR)
+        mcp.run(transport="streamable-http")
         sys.exit(0)
     mcp.run()
