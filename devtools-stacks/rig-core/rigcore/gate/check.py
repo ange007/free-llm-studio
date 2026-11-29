@@ -258,7 +258,7 @@ def restore_retired_tree(cid, row, head):
         fresh["tree_restore_ts"] = time.time()
         return fresh
     _records.update_goal(cid, mark)
-    ok, why = _git.ensure_task_tree(_git.task_home(cid, row), _records.row_projects(row), row.get("branch"))
+    ok, why = _git.ensure_task_tree(_git.task_home(cid, row), _records.row_projects(row), row.get("branch"), task=str(row.get("task") or ""))
     if not ok:
         _common.log("дерево:", "%s: не повернулось для виміру - %s" % (str(cid)[:8], str(why)[:140]))
         _records.update_goal(cid, lambda fresh: dict(fresh, tree_restore_why=str(why)[:200]))

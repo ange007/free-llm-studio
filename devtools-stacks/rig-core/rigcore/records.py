@@ -1187,7 +1187,7 @@ def open_plan_items(projects, names):
 
 def _find_plan(project, name):
     """The path `find` resolves for a plan of a project, or None. The name, not the path: closed plans move from the root into
-    `docs/plans/`, and a hard path would turn this into a silent "cannot count"."""
+    `prompts.PLAN_DIR` (`docs/TASKS/plans/` since the bookkeeping design's C1), and a hard path would turn this into a silent "cannot count"."""
     found = _canvas.oh_post("/bash/execute_bash_command",
                             {"command": ("find %s/%s -name %s -not -path '*/vendor/*' "
                                          "-not -path '*/node_modules/*' -not -path '*/dist/*' "

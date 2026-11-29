@@ -97,6 +97,13 @@ node libs/@foundation/tools/task-proof.cjs --strict  # a non-zero exit code if t
 If the run is red — **do not close it**. Write what exactly is red and stop: an open task with an honest
 line of failure is more useful than a closed one in an unknown state.
 
+**In a project cut over to the task store you do not move the file at all.** The rig closes a task: your
+merge lands the work, and the close - the move into `done/` and its `## Outcome` section - is the rig's
+own commit in `refs/rig/tasks`, made when the merge is done (`rigcore.common.taskstore.close`). Report
+through your outcome tool and file anything new with `task_propose` (the `task-writing` skill); a file you
+move by hand is a write to a copy only the store writes, and the store's next sync puts the rig's version
+back.
+
 # The task's boundary is hard
 
 Only **what the task names** may be edited. Noticed something wrong nearby — that is a **separate task** in

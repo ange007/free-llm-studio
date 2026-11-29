@@ -73,7 +73,7 @@ def _retired_room(monkeypatch, restore_ts, ok=False):
     monkeypatch.setattr(check._records, "row_projects", lambda row: ["libs/p"])
     monkeypatch.setattr(check._records, "update_goal", lambda cid, fn: row.update(fn(dict(row))))
     monkeypatch.setattr(check._git, "ensure_task_tree",
-                        lambda *a: calls.append(a) or ((True, "") if ok else (False, "cannot move aside")))
+                        lambda *a, **k: calls.append(a + (k.get("task", ""),)) or ((True, "") if ok else (False, "cannot move aside")))
     return row, calls
 
 

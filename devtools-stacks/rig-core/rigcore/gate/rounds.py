@@ -114,12 +114,15 @@ def path_named(path, names):
 
 def own_doc(path, row):
     """Whether `path` is the room's own task file or plan file - `docs/TASKS/[<dir>/]<task>*.md`,
-    `docs/plans/PLAN-<task>*.md`. The rig tells the room to write its evidence and its out-of-scope list there,
-    so editing them is never "outside the task" (c262813d was reset, and lost its round, for exactly that)."""
+    `docs/plans/PLAN-<task>*.md` (where the branch kept plans until the project was cut over) or
+    `docs/TASKS/plans/PLAN-<task>*.md` (`prompts.PLAN_DIR`, design C1). The rig tells the room to write its evidence and
+    its out-of-scope list there, so editing them is never "outside the task" (c262813d was reset, and lost its round, for exactly that)."""
     task = re.sub(r"[^A-Za-z0-9._-]+", "-", str(row.get("task") or "").strip()).strip("-")
     if not task:
         return False
-    pat = r"docs/(?:TASKS(?:/[\w-]+)?/%s|plans/PLAN-%s)[\w.-]*\.md" % (re.escape(task), re.escape(task))
+    pat = (r"docs/(?:TASKS(?:/[\w-]+)?/%s"
+           r"|plans/PLAN-%s"
+           r"|TASKS/plans/PLAN-%s)[\w.-]*\.md" % (re.escape(task), re.escape(task), re.escape(task)))
     return re.fullmatch(pat, str(path)) is not None
 
 
@@ -129,11 +132,11 @@ def scope_paths(best, row):
 
 
 def never_scope(path):
-    """A path no round is ever judged on (`rounds.scope_own_over_base`): the task files and plans (`docs/TASKS/`, `docs/plans/` - the room's own notes and
-    evidence live there, 10 resets of room 1d29941e were its `room-notes-s3.md`) and what hygiene owns - the generated and junk set (`node_modules`, `dist`,
+    """A path no round is ever judged on (`rounds.scope_own_over_base`): the task files and plans (`docs/TASKS/`, `prompts.PLAN_DIR` - the room's own
+    notes and evidence live there, 10 resets of room 1d29941e were its `room-notes-s3.md`) and what hygiene owns - the generated and junk set (`node_modules`, `dist`,
     `examples/*.js` bundles, `.freellm/obs/`, test-runner artefacts): hygiene removes it or holds the merge, a round is never reset for it."""
     rel = "/".join(p for p in str(path or "").replace("\\", "/").split("/") if p)
-    if rel.startswith(("docs/TASKS/", _prompts.PLAN_DIR + "/")):
+    if rel.startswith("docs/TASKS/") or _prompts.is_plan_dir(rel):
         return True
     return _hygiene.path_is_generated(rel) or _hygiene.path_is_junk(rel, _git.HYGIENE_JUNK_DEFAULT)
 

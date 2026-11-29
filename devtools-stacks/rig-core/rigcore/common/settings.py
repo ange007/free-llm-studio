@@ -502,7 +502,7 @@ SETTINGS = (
     Setting("rounds.reset_once", "bool", True, "operator", reload="read",
             owner="rigcore.gate.rounds.round_regression_check, rigcore.review.brief (guard_block)",
             page={"section": "operator"}),
-    # rounds.scope_own_over_base: outside the task = the branch's own changes over the base minus the best round's files; docs/TASKS, docs/plans and the hygiene
+    # rounds.scope_own_over_base: outside the task = the branch's own changes over the base minus the best round's files; docs/TASKS, prompts.PLAN_DIR and the hygiene
     # generated/junk set are never scope. Off: the two-dot round diff and the room's own task file only.
     Setting("rounds.scope_own_over_base", "bool", True, "operator", reload="read",
             owner="rigcore.gate.rounds (outside_task, worse_reasons)",

@@ -49,6 +49,7 @@ import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.projectlist as _projectlist
 import rigcore.common.secretmask as _secretmask
 import rigcore.common.taskdone as _taskdone
+import rigcore.common.taskfile as _taskfile
 import rigcore.common.text as _text
 from rigcore import findings as _findings
 from rigcore import notify as _notify
@@ -521,6 +522,13 @@ def git_commit_task(projects, title, cid=None, extra=None):
                 continue
             _canvas.oh_post("/bash/execute_bash_command",
                     {"command": "git -C %s add -A" % root, "timeout": 180})
+            # C4 rule 1: a cut-over project's `.gitignore` holds `/docs/TASKS/`, so the room's own task file, its plan and the map's notes are
+            # force-added on the room's branch - an heir, a fix round, a reviewer and a restored tree read them from the branch, as before.
+            # Those paths only: other tasks' files of the seeded tree stay ignored.
+            if _taskfile.cut_over(root):
+                task = str((_records.recall_goal(cid) or {}).get("task") or "") if cid else ""
+                _canvas.oh_post("/bash/execute_bash_command",
+                        {"command": force_add_script(root, task), "timeout": 90})
             # a-finished-room-commits-what-it-left: a run's leftovers are not the room's work.
             _canvas.oh_post("/bash/execute_bash_command",
                     {"command": "git -C %s reset -q -- %s"
@@ -1581,7 +1589,63 @@ TREE_HEALTH_ARGS = ("rev-parse", "HEAD")
 TREE_HEALTH_SH = "git -c 'safe.directory=*' -C \"$p\" " + " ".join(TREE_HEALTH_ARGS)
 
 
-def restore_tree_script(repo, path, branch, lock=""):
+def own_task_paths(task):
+    """The paths a room's own commit force-adds in a project cut over to the task store (design C4 rule 1): its task file, its plan
+    and the map's notes. THOSE paths only - every other task's files of the seeded tree stay ignored. `[]` for no id or a malformed one."""
+    task = str(task or "")
+    if not task or "/" in task or ".." in task.split("/"):
+        return []
+    return ["docs/TASKS/%s.md" % task, "docs/TASKS/plans/PLAN-%s*.md" % task, "docs/TASKS/notes/map.md"]
+
+
+def force_add_script(root, task):
+    """Shell text that force-adds the room's own paths (`own_task_paths`) in the tree `root`, and does nothing when there are none
+    (`git add -f` is the only way past a `.gitignore` that holds `/docs/TASKS/`)."""
+    paths = own_task_paths(task)
+    if not paths:
+        return "true"
+    body = 'cd %s && for f in %s; do [ -f "$f" ] && git add -f -- "$f"; done'
+    return body % (shlex.quote(str(root)), " ".join(shlex.quote(item) for item in paths))
+
+
+def seed_task_tree_script(repo, path, task):
+    """Shell text that seeds a room's tree of a CUT-OVER project (design C4 rule 2): every store path the tree does not track is written from
+    `refs/rig/tasks` through `git archive` (the index and HEAD are never touched), the canonical `PROJECT-MAP.md` is copied when the tree has
+    none, and - only when the branch does not yet track the room's own task file - that file, its plan and the map's notes are written and
+    committed on the branch as `task: <id> seeded (<tip12>)`, authored `rig` (the rig commits, never the room). Other tasks' files are written
+    but never added: they are ignored, so `git status` stays clean. A project that is not cut over is not seeded."""
+    q = shlex.quote
+    store_rev = _taskfile.TASKS_REF                     # the one owner of the ref name: `taskfile`
+    return _common.NL.join([
+        "rig_seed() {",
+        "  [ -n \"$rig_task\" ] || return 0;",
+        "  TASKS_REF=%s" % q(store_rev),               # the store's revision, from `taskfile`: no reader names it by hand
+        "  git -C \"$p\" rev-parse --verify --quiet \"$TASKS_REF\" >/dev/null 2>&1 || return 0;",
+        "  T=$(mktemp -d) && mkdir -p \"$T/docs/TASKS\" && git -C \"$p\" archive \"$TASKS_REF:docs/TASKS\" 2>/dev/null | tar -x -C \"$T/docs/TASKS\" 2>/dev/null;",
+        "  if [ -d \"$T/docs/TASKS\" ]; then",
+        "    (cd \"$T\" && find docs/TASKS -type f 2>/dev/null) | while IFS= read -r f; do",
+        "      git -C \"$p\" cat-file -e \"HEAD:$f\" 2>/dev/null && continue;",
+        "      mkdir -p \"$p/$(dirname \"$f\")\" && cp \"$T/$f\" \"$p/$f\" 2>/dev/null;",
+        "    done;",
+        "  fi;",
+        "  rm -rf \"$T\";",
+        "  [ -f \"$p/PROJECT-MAP.md\" ] || cp \"$rig_map\" \"$p/PROJECT-MAP.md\" 2>/dev/null;",
+        "  if ! git -C \"$p\" cat-file -e \"HEAD:docs/TASKS/$rig_task.md\" 2>/dev/null; then",
+        "    git -C \"$p\" show \"$TASKS_REF:docs/TASKS/$rig_task.md\" > \"$p/docs/TASKS/$rig_task.md\" 2>/dev/null || true;",
+        "    if [ -f \"$p/docs/TASKS/$rig_task.md\" ]; then",
+        "      (cd \"$p\" && for f in \"docs/TASKS/$rig_task.md\" docs/TASKS/notes/map.md docs/TASKS/plans/PLAN-$rig_task*.md; do [ -f \"$f\" ] && git add -f -- \"$f\"; done) >/dev/null 2>&1;",
+        "      tip=$(git -C \"$p\" rev-parse --short \"$TASKS_REF\" 2>/dev/null);",
+        "      git -C \"$p\" -c user.name=rig -c user.email=rig@localhost commit -q -m \"task: $rig_task seeded ($tip)\" >/dev/null 2>&1 || true;",
+        "    fi",
+        "  fi;",
+        "  return 0;",
+        "}",
+        "rig_task=%s" % q(str(task or "")),
+        "rig_map=%s" % q(os.path.join(str(repo), "PROJECT-MAP.md")),
+    ])
+
+
+def restore_tree_script(repo, path, branch, lock="", seed=""):
     """Shell text that leaves `path` a live checkout of `branch`; its last line is `RIG_TREE:<verdict>`.
 
     A healthy tree is left alone; one on a detached HEAD that the branch already contains is put back on
@@ -1597,14 +1661,18 @@ def restore_tree_script(repo, path, branch, lock=""):
     task's next room was put back on the branch of the room that replaced it - two live rooms on one branch (2026-11-21).
     "Another" is by identity, not by spelling: a registration is the same tree when the part after `/.worktrees/` (`<id>/<leaf>`) is the same (the panel
     leaves a room's registration in the canvas spelling, `/workspace/.worktrees/...`, while the restore is asked for CANON_ROOT's), and a holder whose
-    directory is gone (git lists it `prunable`) holds nothing."""
+    directory is gone (git lists it `prunable`) holds nothing.
+
+    `seed` (a task id, design C4 rule 2): a tree of a project cut over to the task store is seeded on every verdict - the store's files the tree
+    does not track, the map, and the seed commit of the room's own task file when the branch has none (`seed_task_tree_script`). A project that is
+    not cut over passes none and the tree is exactly as it was."""
     q = shlex.quote
     body = r'''p=@P@; r=@R@; b=@B@
 if [ -f "$p/.git" ] && @H@ >/dev/null 2>&1; then
-  if git -C "$p" symbolic-ref -q HEAD >/dev/null 2>&1; then echo RIG_TREE:healthy; exit 0; fi
+  if git -C "$p" symbolic-ref -q HEAD >/dev/null 2>&1; then rig_seed; echo RIG_TREE:healthy; exit 0; fi
   git -C "$p" merge-base --is-ancestor HEAD "refs/heads/$b" 2>/dev/null \
     || { echo "RIG_TREE:refused:it is on a detached HEAD that holds commits branch $b lacks"; exit 0; }
-  out=$(git -C "$p" checkout -q "$b" 2>&1) && echo RIG_TREE:reattached \
+  out=$(git -C "$p" checkout -q "$b" 2>&1) && { rig_seed; echo RIG_TREE:reattached; } \
     || echo "RIG_TREE:refused:detached HEAD, checkout of $b failed: $(printf %s "$out" | tail -n 2 | tr '\n' ' ')"
   exit 0
 fi
@@ -1627,12 +1695,13 @@ fi
 out=$(git -C "$r" worktree add -f -f "$p" "$b" 2>&1) || { [ -n "$aside" ] && [ ! -e "$p" ] && mv "$aside" "$p"; echo "RIG_TREE:refused:$(printf %s "$out" | tail -n 2 | tr '\n' ' ')"; exit 0; }
 if [ -n "$aside" ]; then
   (cd "$aside" && tar cf - --exclude=./.git --exclude=./node_modules .) | tar xf - -C "$p" 2>/dev/null
-  echo "RIG_TREE:restored:aside $aside"
+  rig_seed; echo "RIG_TREE:restored:aside $aside"
 else
-  echo RIG_TREE:restored
+  rig_seed; echo RIG_TREE:restored
 fi'''
     body = body.replace("@P@", q(path)).replace("@R@", q(repo)).replace("@B@", q(branch)).replace("@H@", TREE_HEALTH_SH)
-    return "(\n" + body + "\n)" + (lock_tree_script(repo, path, lock) if lock else "")
+    seed_body = seed_task_tree_script(repo, path, seed) if seed else "rig_seed() { return 0; }"
+    return "(\n" + seed_body + "\n" + body + "\n)" + (lock_tree_script(repo, path, lock) if lock else "")
 
 
 TREE_LOCK_PREFIX = "rig:"             # a lock this rig took; `rig-worktree-gc`, `safe_prune_command` and sk-worktree skip any lock
@@ -1668,14 +1737,30 @@ def _tree_of(path):
     return (prefix + "/".join(parts[:2]), parts[1]) if len(parts) >= 2 and parts[0] and parts[1] else None
 
 
-def ensure_task_tree(home, projects, branch, lock=""):
+def seed_task_of(project, task):
+    """The task id a room's tree is seeded for, or "" when the project is not cut over to the task store (design C4 rule 2: the seed is active
+    only in a cut-over project, and `tasks.store_projects` is data, not a rule)."""
+    if not task or "/" in str(task) or ".." in str(task).split("/"):
+        return ""
+    root = os.path.join(_config.projects_root(), project) if project else ""
+    try:
+        return str(task) if _taskfile.cut_over(root) else ""
+    except Exception:                                            # noqa: BLE001 - a setting that cannot be read cuts nobody over
+        return ""
+
+
+def ensure_task_tree(home, projects, branch, lock="", task=""):
     """(ok, why): a task's tree under `.worktrees/` is a live checkout of `branch`, re-added if released.
 
     False only on a positive refusal, which the caller says once and stops on. An unreadable answer is
     "unknown" and passes, as `home_exists` does - the canvas being down is not this function's news.
 
     `lock` (a holder, e.g. "review of 1a2b3c4d"): the tree is also `git worktree lock`ed for it (`lock_tree_script`), so
-    that no sweep removes it while the branch is unmerged; a merge or an abandon removes it regardless."""
+    that no sweep removes it while the branch is unmerged; a merge or an abandon removes it regardless.
+
+    `task` (a task id): the tree is seeded from the task store when its project is cut over (design C4 rule 2), so a restored tree - and a
+    healthy one - gets the store's files, the map and the seed commit of the room's own task file. Nobody passes it before step 9 of the
+    bookkeeping design: `RIG_TASKS_STORE_PROJECTS` lists the projects that read their tasks from the store, and it is empty of everyone else."""
     found = _tree_of(home) if home else None
     if not found:
         return True, ""
@@ -1683,7 +1768,7 @@ def ensure_task_tree(home, projects, branch, lock=""):
     project = next((p for p in (projects or []) if _records.tree_leaf(p) == leaf), None)
     if not project or not branch:
         return False, "дерево %s: невідомо, чий це проєкт або гілка (%s / %s)" % (checkout, project or "?", branch or "?")
-    script = restore_tree_script(_records.project_on_host(project), checkout, branch, lock=lock)
+    script = restore_tree_script(_records.project_on_host(project), checkout, branch, lock=lock, seed=seed_task_of(project, task))
     try:
         out = _canvas.oh_post("/bash/execute_bash_command", {"command": script, "timeout": 180}) or {}
     except Exception as e:                                        # noqa: BLE001

@@ -105,7 +105,7 @@ def findings_task(cid, levels=None):
     if not items:
         return None
     projects = row.get("projects") or []
-    plan = "docs/plans/PLAN-review-%s.md" % cid[:8]
+    plan = _prompts.plan_path("review-%s" % cid[:8])      # `prompts.PLAN_DIR`: the plan path moved with the plan dir (design C1)
     lines = [
         "TASK: close the review findings of branch `%s`." % (row.get("branch") or "-"),
         "1. Put them in the plan `%s`, one line each:" % plan,

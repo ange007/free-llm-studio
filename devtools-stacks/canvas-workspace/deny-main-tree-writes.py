@@ -93,8 +93,8 @@ class Judge:
             other = next(((b, n) for b, n in self.others.items() if sh.under(path, b)), None)
             if other:
                 rel = os.path.relpath(path, other[0])
-                if rel == "docs/TASKS" or rel.startswith("docs/TASKS" + os.sep):
-                    continue                               # the one cross-project write left open
+                if (rel == "docs/TASKS" or rel.startswith("docs/TASKS" + os.sep)) and not sh.canvasroots.tasks_copy_closed(path):
+                    continue                               # the one cross-project write left open - unless the project's copy is read-only (C4 rule 3)
                 return path, other[0], other[1], False
         return None
 

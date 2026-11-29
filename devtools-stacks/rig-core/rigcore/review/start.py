@@ -433,7 +433,8 @@ def start_reviewer(cid, projects, branch, title=None):
     else:
         # Locked for the review and the preview and merge after it: it stays locked until the branch merges or is
         # abandoned (`merge.finish`, `git.drop_empty_branch`), so `rig-worktree-gc` cannot remove it from under them.
-        tree_ok, tree_why = _git.ensure_task_tree(home, projects, branch, lock="review of %s, branch unmerged" % str(cid)[:8])
+        tree_ok, tree_why = _git.ensure_task_tree(home, projects, branch, lock="review of %s, branch unmerged" % str(cid)[:8],
+                                                 task=str((_records.recall_goal(cid) or {}).get("task") or ""))
     if not tree_ok:
         _common.log("review:", "%s: not starting a reviewer - %s" % (str(cid)[:8], tree_why))
         try:

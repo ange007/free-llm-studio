@@ -225,8 +225,8 @@ def main():
             # `posixpath.relpath`, not `os.path.relpath`: forward-slash result on every platform this
             # file (Linux-only in production) or its test suite (any platform) happens to run on.
             rel = posixpath.relpath(path, base)
-            if rel == "docs/TASKS" or rel.startswith("docs/TASKS/"):
-                continue                                    # the one cross-project case left open
+            if (rel == "docs/TASKS" or rel.startswith("docs/TASKS/")) and not canvasroots.tasks_copy_closed(path):
+                continue                                    # the one cross-project case left open - unless the project's copy is read-only (C4 rule 3)
             print(json.dumps({
                 "decision": "deny",
                 "reason": (

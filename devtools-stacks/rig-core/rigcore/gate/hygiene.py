@@ -246,10 +246,10 @@ def big_file_note(findings, shown=6):
 
 
 def is_plan_path(path):
-    """A room's plan file under `docs/plans/`, where the skill and every hint tell it to keep one: never junk.
-    rig-prompts-2026-10-04-fix-texts-order-git-writes-the-hook-refuses."""
+    """A room's plan file where the skill and every hint tell it to keep one - the plan dir, and the legacy one the branch
+    kept before the move (`prompts.is_plan_dir`): never junk. rig-prompts-2026-10-04-fix-texts-order-git-writes-the-hook-refuses."""
     rel = "/".join(p for p in str(path or "").replace("\\", "/").split("/") if p)
-    return rel.startswith(_prompts.PLAN_DIR + "/")
+    return _prompts.is_plan_dir(rel)
 
 
 def hygiene_scan_project(cid, project, branch):

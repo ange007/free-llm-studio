@@ -66,8 +66,9 @@ from the host and synced. So:
   run a real `cd` early rather than relying on it.
 - Plan mode writes `/workspace/.agents_tmp/PLAN.md`, which dies with the
   conversation. As soon as you know which project the plan belongs to, copy it in:
-  `cp /workspace/.agents_tmp/PLAN.md /workspace/<project>/PLAN.md` (a more specific
-  name if `PLAN.md` is taken, e.g. `PLAN-tariff-expiry.md`). From then on edit the
+  `cp /workspace/.agents_tmp/PLAN.md /workspace/<project>/docs/TASKS/plans/PLAN.md` (a more specific
+  name if that is taken, e.g. `PLAN-tariff-expiry.md`) — under `docs/TASKS/plans/`, never the project
+  root, which the rig's hygiene gate sends back as junk. From then on edit the
   copy inside the project and tell the user where the plan actually lives.
 - `/workspace/project` is a leftover empty directory from the image. It is not a
   project and not durable — ignore it entirely.
