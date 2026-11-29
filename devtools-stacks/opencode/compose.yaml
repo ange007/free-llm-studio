@@ -21,6 +21,15 @@ services:
     # The projects tree as the rooms see it: the canvas mounts the same two paths (agent-canvas/compose.yaml).
     - ${WORKSPACE_ROOT}:/workspace
     - ${PROJECTS_ROOT}:${PROJECTS_ROOT}
+    # The image's own HEALTHCHECK (Dockerfile) curls /api/agent with no credentials: the API answers 401 and the log grows an
+    # INFO line every 30s. This override sends the same fixed password the published port asks for (the stack .env above), so the
+    # probe is an authenticated request; a server that really stops answering still fails the check.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null -u opencode:${OPENCODE_SERVER_PASSWORD} http://127.0.0.1:4096/api/agent || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
     # Behind traefik as opencode.local; the port above stays published as well.
     networks:
     - default
