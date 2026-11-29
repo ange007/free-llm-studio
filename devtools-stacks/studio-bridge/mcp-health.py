@@ -13,11 +13,11 @@ import json
 import os
 import sys
 import urllib.error
+import urllib.request
 
 loader = importlib.machinery.SourceFileLoader("bridge", "/app/bridge.py")
 b = importlib.util.module_from_spec(importlib.util.spec_from_loader("bridge", loader))
 loader.exec_module(b)
-import rigcore.canvas as _canvas  # noqa: E402  - bridge.py put rigcore on the path
 
 
 def specs():
@@ -36,10 +36,12 @@ def specs():
 
 def test_server(name, spec):
     body = {"name": name, "server": spec, "timeout": 25}
+    request = urllib.request.Request(
+        b.api_base() + "/mcp/test", data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"}, method="POST")
     try:
-        answer = _canvas.request("post", "/mcp/test", body=body, timeout=60)
-        _canvas.status_or_raise(answer)
-        out = answer.json()
+        with urllib.request.urlopen(request, timeout=60) as response:
+            out = json.load(response)
     except urllib.error.HTTPError as e:
         return False, "HTTP %s %s" % (e.code, e.read()[:130].decode("utf-8", "replace"))
     except Exception as e:                                             # noqa: BLE001
