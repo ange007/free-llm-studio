@@ -21,6 +21,7 @@ import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
 import rigcore.common.policylock as _policylock
 import rigcore.common.taskfile as _taskfile
+import rigcore.common.taskstore as _taskstore
 import rigcore.common.treelease as _treelease
 import rigcore.common.stageclose as _stageclose
 from rigcore import git as _git
@@ -694,6 +695,8 @@ def _land_squash(cid, project, root, canon, branch, base_name, here, title, why,
     carried to the advance's own recheck (`advance_base`). `{code, detail, sha, branch_head, base, autogen}`; the scratch directory is
     removed."""
     generated = generated_paths_for(project)
+    store = _taskfile.cut_over(canon)                        # design C5: a cut-over project's bookkeeping stays in the store
+    strip = (["docs/TASKS", "docs/plans/PLAN-%s*" % task_slug] if store and task_slug else (["docs/TASKS"] if store else ()))
     scratch = _squash.scratch_dir("merge", cid, project)
 
     def prune():
@@ -705,7 +708,7 @@ def _land_squash(cid, project, root, canon, branch, base_name, here, title, why,
         if not old_target:
             return {"code": _code.NOT_MERGED, "detail": "не визначив голову базової гілки (%s)" % base_name}
         built = _canvas.oh_post("/bash/execute_bash_command",
-                                {"command": _squash.build_script(canon, scratch, old_target, branch, generated, task_slug), "timeout": 300}) or {}
+                                {"command": _squash.build_script(canon, scratch, old_target, branch, generated, task_slug, strip=strip), "timeout": 300}) or {}
         btext = str(built.get("stdout") or "") + str(built.get("stderr") or "")
         got = _squash.read_build(btext)
         if got["added"] != "0":
@@ -725,13 +728,16 @@ def _land_squash(cid, project, root, canon, branch, base_name, here, title, why,
         rooms = [str(cid)] + ([str(row.get("inherit_of"))] if row.get("inherit_of") else [])
         text = _squash.message(task_slug or _policy.readable_subject(cid, branch, title), title, rooms, branch, got["head"], ref, why)
         move = []
+        outcome_fields = None
         if task_slug:
-            outcome_text = _outcome.render_outcome_section({
+            outcome_fields = {
                 "how": "merged as one squashed commit; the room's commits are kept as %s" % ref,
                 "target_branch": base_name, "rooms": [r[:8] for r in rooms], "diffstat": diffstat, "test_summary": why,
                 "review_verdict": row.get("review_verdict") or "", "reviewer": row.get("review_verdict_model") or "",
                 "closing_note": row.get("outcome_note") or "",
-            })
+            }
+            outcome_text = _outcome.render_outcome_section(outcome_fields)
+        if task_slug and not store:                         # a cut-over project's close is a store commit (C5), not a move on the base
             move = _task_close_move_commands(task_slug, _squash.IDENT, _squash.MERGED_LINE % task_slug, outcome_text,
                                              parents_closed_by(task_slug, _squash.scratch_tree(scratch)), into='"$RIGMSG"')
         committed = _canvas.oh_post("/bash/execute_bash_command",
@@ -761,8 +767,18 @@ def _land_squash(cid, project, root, canon, branch, base_name, here, title, why,
         else:
             _checkpointref.drop_checkpoints(_checkpointref.canvas_runner(canon, _canvas.oh_post), cid)       # the task is done: its checkpoint refs go
         _common.log("merge:", "%s: %s landed as %s on %s (one commit; the branch kept as %s)" % (project, branch, final_sha[:12], base_name, ref))
-        return {"code": _code.MERGED, "detail": detail, "sha": final_sha, "branch_head": got["head"], "base": old_target,
-                "autogen": got["autogen"]}
+        out = {"code": _code.MERGED, "detail": detail, "sha": final_sha, "branch_head": got["head"], "base": old_target,
+               "autogen": got["autogen"]}
+        if store and task_slug:                             # C5: merge and close are two ref updates; the store's is this one
+            close_sha, close_why = _taskstore.close(canon, project, task_slug, branch=branch, merge_sha=final_sha, cid=cid,
+                                                    outcome=outcome_fields, base=base_name)
+            if not close_sha:
+                _common.log("merge:", "%s: the task %s merged, but its store close did not go: %s "
+                            "(the state model reads it as merged; the sweep closes it)" % (project, task_slug, close_why[:160]))
+            else:
+                out["closed"] = close_sha[:12]
+                _common.log("merge:", "%s: задачу %s закрито в store (%s)" % (project, task_slug, close_sha[:12]))
+        return out
     return {"code": _code.NOT_MERGED,
             "detail": "%s рухалась під час злиття %d рази поспіль (тепер %s) - натисни «злити» ще раз" % (base_name, MERGE_ATTEMPTS, str(moved_to)[:12])}
 

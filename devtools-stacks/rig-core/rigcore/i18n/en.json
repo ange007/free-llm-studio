@@ -735,6 +735,7 @@
  "panel.taskwrite.no_branch": "{project} is on no branch (rig-ship holds the rig's own tree at the installed commit): a rig task is committed in a worktree and shipped with rig-ship; this door writes nothing here.",
  "panel.taskedit.bad_ref": "Which task, in which project?",
  "panel.taskedit.no_task": "This project has no such task file in the queue, proposed, done or rejected.",
+ "panel.taskedit.stale": "The task file {path} changed since this form was opened ({why}): open it again and redo the edit. Nothing was written.",
  "panel.taskedit.duplicate": "The task id exists in more than one place ({names}): remove one by hand before editing.",
  "panel.taskedit.bad_target": "A task can be moved to one of: {values}.",
  "panel.taskedit.bad_title": "The title is needed: one line of at most {limit} characters.",

@@ -79,7 +79,7 @@ def post_task_hold(ctx, data, caller):
         # tick that sees the value dates it: `editsig.cleared_used`); an unreadable-room mark is dropped as before
         cleared = panel.clear_audit_mark("", task)
         sha, why = ("", "rigcore.panel.taskfile is not installed here") if panel._rigcore_taskfile is None else panel._rigcore_taskfile.edit(
-            os.path.join(panel.PROJECTS_ROOT, project), "clear", task, panel.PROJECTS_ROOT, time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()))   # a full timestamp: usable more than once a day
+            os.path.join(panel.PROJECTS_ROOT, project), project, "clear", task, panel.PROJECTS_ROOT, time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()))   # a full timestamp: usable more than once a day
         panel._CACHE.pop("dash_tasks", None)
         panel._CACHE.pop("tasks", None)
         panel.note_action("task cleared" if (cleared or sha) else "task NOT cleared",
