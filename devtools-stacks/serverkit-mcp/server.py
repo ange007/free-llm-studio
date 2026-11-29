@@ -462,6 +462,7 @@ except ImportError:                                          # an install withou
 
 def _remote(verb: str, app: str, arg: str = "", worktree: str = "", timeout: int = 0,
             extra: str = "", lifetime: int = 0, floor: int = 60, lib: str = "") -> dict:
+    import re
     import subprocess
 
     if not SSH_HOST:

@@ -270,7 +270,7 @@ def _save_terminal(cid, tags):
         return
     branch = goal.get("branch") or tags.get("branch") or ""
     head = goal.get("merged_head") or ""
-    if (not head and len(projects) == 1 and branch and not (goal.get("superseded_by") or goal.get("handed_over"))
+    if (not head and len(projects) == 1 and branch and not (places.superseded_why(goal) or places.ended_reason(goal, tags))
             and not os.path.isabs(projects[0]) and ".." not in projects[0].split("/")):
         tip = _branch_tip(projects[0], branch).strip()
         if re.fullmatch(r"[0-9a-f]{40}", tip):
