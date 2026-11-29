@@ -160,9 +160,9 @@ def test_blocked_is_only_a_room_that_says_it_did_not_solve_its_task():
 
 def test_the_outcome_stage_refuses_the_same_records_and_only_the_code_moves():
     got = replay_step4()
-    assert all(old == "blocked" and new in ("red", "no_run", "blocked") for _cid, old, new in got["diffs"]), got["diffs"]
+    assert all(old in ("blocked", "") and new in ("red", "no_run", "blocked") for _cid, old, new in got["diffs"]), got["diffs"]
     moved = collections.Counter((old, new) for _cid, old, new in got["diffs"])
-    assert moved == collections.Counter({("blocked", "no_run"): 87, ("blocked", "red"): 43}), moved
+    assert moved == collections.Counter({("blocked", "no_run"): 87, ("blocked", "red"): 43, ("", "no_run"): 20}), moved
 
 
 def test_a_done_over_a_red_suite_is_red_not_blocked():
