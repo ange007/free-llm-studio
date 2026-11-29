@@ -349,7 +349,7 @@ TARGET_LISTS = {
             proj-test project-dir-perms-guard project-dir-perms-guard.service project-dir-perms-guard.timer
             mirror-sync mirror-sync.conf mirror-sync.service mirror-sync.timer rig-projects
             projlib.py projaccess.py projbackup.py rig-projects-backup.service rig-projects-backup.timer
-            projstore.py projjobs.py projwebdav.py rig-projsync.service rig-projsync.timer
+            projstore.py projjobs.py projwebdav.py projguard.py rig-projsync.service rig-projsync.timer
             projbranch.py rig-branchobs.service rig-branchobs.timer
             nodedeps.py projects-root-watch projects-root-watch.service projects-root-watch.timer rig-apphost-gc
             rig-apphost-gc.service rig-apphost-gc.timer shared-perms-guard
