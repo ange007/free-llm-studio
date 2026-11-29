@@ -519,6 +519,11 @@ def test_the_profile_holds_no_secret_no_pc_path_and_no_provider_and_its_stage_sk
 def test_the_mcp_headers_are_env_names_only_and_the_permission_rules_are_the_pcs():
     conf = _base()
     servers = conf["mcp"]["servers"]
+    # The built-in console MCP of opencode.ai is carried disabled (2026-11-29, the server's 401 fix): the stack
+    # has no credential for it and every start logged a rejected mcp-auth call. It is the one entry with no
+    # header name to check and no oauth field - the three rig servers below stay as they were.
+    console = servers.pop("opencode_console")
+    assert console == {"type": "remote", "url": "https://opencode.ai/console/mcp", "disabled": True}
     assert sorted(servers) == ["hass", "proxmox", "server"]                       # rig-ops is a local wsl.exe command of the PC: not carried
     assert all(s["type"] == "remote" and s["oauth"] is False and s["url"].startswith("http://") for s in servers.values())
     for name, env in (("proxmox", "MCP_PROXMOX_TOKEN"), ("server", "MCP_SERVER_TOKEN"), ("hass", "MCP_HASS_TOKEN")):
