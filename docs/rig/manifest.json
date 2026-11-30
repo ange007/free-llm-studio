@@ -347,20 +347,12 @@
    "why": "mint and check the bearer of the rig-ops HTTP route on the panel host; the one secret the route asks for"
   },
   {
-   "name": "rig.conf",
-   "why": "the few facts that differ between rigs - shipped with neutral defaults, see `defaults` below"
-  },
-  {
    "name": "rig.conf.example",
-   "why": "the public template a clean rig copies to /etc/rig.conf; the live rig.conf travels with the same rows, its per-installation values rewritten by the defaults below"
+   "why": "the install template: a clean rig copies it to /etc/rig.conf. Only the template travels - the live rig.conf carries one installation's addresses, keys and time zone"
   },
   {
    "name": "rigconf.py",
    "why": "how bash and python read them, environment first"
-  },
-  {
-   "name": "envfile.py",
-   "why": "the one reader and writer of every KEY=value file (.env, rig.conf): one quote rule, mode before content"
   },
   {
    "name": "rig-stack-env",
@@ -663,24 +655,6 @@
  ],
  "defaults": [
   {
-   "path": "devtools-stacks/host-scripts/rig.conf",
-   "match": "^PROJECTS_ROOT=.*$",
-   "replace": "PROJECTS_ROOT=/srv/projects",
-   "why": "this rig's projects live on an NFS mount; a reader's do not"
-  },
-  {
-   "path": "devtools-stacks/host-scripts/rig.conf",
-   "match": "^KIT_DIR=.*$",
-   "replace": "KIT_DIR=free-llm-studio",
-   "why": "the directory name is the same for anybody who clones this, so it stays"
-  },
-  {
-   "path": "devtools-stacks/host-scripts/rig.conf",
-   "match": "^DEFAULT_LANG=.*$",
-   "replace": "DEFAULT_LANG=",
-   "why": "empty is what a fresh rig should get: mirror the user's language and add nothing (rig-i18n-28)"
-  },
-  {
    "path": "devtools-stacks/proxy/dynamic.yml",
    "match": "Host\\(`([a-z0-9\\-]+)\\.home\\.local`\\)",
    "replace": "Host(`\\g<1>.example.local`)",
@@ -869,6 +843,7 @@
    "devtools-stacks/host-scripts/rig-worktree-gc",
    "devtools-stacks/host-scripts/rig-worktree-gc.service",
    "devtools-stacks/host-scripts/rig-worktree-gc.timer",
+   "devtools-stacks/host-scripts/rig.conf",
    "devtools-stacks/host-scripts/rigguests.py",
    "devtools-stacks/host-scripts/room-failures",
    "devtools-stacks/host-scripts/room-failures-digest.service",

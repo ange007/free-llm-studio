@@ -69,7 +69,9 @@ import time
 
 CONTRACT_VERSION = 1
 
-sys.path.insert(0, "/usr/local/lib")
+# Where the rig installed its Python modules: the same name `bootstrap.sh` and `oh-provision` install into
+# (`RIG_LIB`), so a rig laid into another root is read from there rather than from a host's own install.
+sys.path.insert(0, os.environ.get("RIG_LIB", "/usr/local/lib"))
 import rigconf                     # /etc/rig.conf: what differs between rigs
 import envfile                     # every KEY=value file: one reader, one writer
 

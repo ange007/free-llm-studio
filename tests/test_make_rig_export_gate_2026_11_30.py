@@ -177,27 +177,13 @@ RIGCORE = "devtools-stacks/rig-core"
 RIGCORE_CLI = "devtools-stacks/host-scripts/rig-taskstore"
 RIGCORE_TEMPLATE = "devtools-stacks/host-scripts/rig.conf.example"
 
-# A stand-in for the core's `lib/envfile.py`, which a public rig gets *with* the core artifact
-# (oh-provision step 2 installs it from `$CORE_DIR/lib`). rigconf needs only the KEY=value read here;
-# the real copy is preferred when the host running the test already has one in /usr/local/lib.
-_ENVFILE_STANDIN = '''"""A minimal stand-in for the core's lib/envfile.py (test fixture, not shipped)."""
-import io
-
-
-def read(path):
-    values = {}
-    try:
-        body = io.open(path, encoding="utf-8").read()
-    except OSError:
-        return values
-    for line in body.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        name, _, value = line.partition("=")
-        values[name.strip()] = value.strip().strip('"').strip("'")
-    return values
-'''
+# The pinned Core beside this checkout is where the parser chain's two helpers come from: a public rig
+# gets them with the Core artifact (`oh-provision` step 2 installs them from `$CORE_DIR/lib`), so the
+# export gate exercises the real bytes rather than a stand-in a test wrote. The chain is what a clean
+# install reads the config through - `rigconf.py` imports `envfile`, which imports `filestore` - and a
+# stand-in that satisfied only the read here is exactly the half-laid chain the 2026-11-30 P1 died on.
+CORE_LIB = os.path.join(ROOT, "core", "lib")
+PARSER_HELPERS = ("rigconf.py", "envfile.py", "filestore.py")
 
 
 def _real_manifest():
@@ -215,6 +201,23 @@ def test_the_manifest_names_the_rigcore_package_the_store_cli_and_the_template()
     assert "rig-taskstore" in host_scripts, "the operator door to the task store must be a named host script"
     assert "rig.conf.example" in host_scripts, "the install template must be a named host script"
     assert "core" not in includes and "core.pin" not in includes
+
+
+def test_only_the_rig_conf_template_travels_never_the_live_file_or_a_core_helper():
+    """The two export decisions of 2026-11-30, kept by the manifest's one rule.
+
+    The live `rig.conf` carries one installation's addresses, keys and time zone - only its template goes,
+    which is why the stale `envfile.py` row had to go too: a public rig gets that helper *with* the Core
+    artifact (`oh-provision` step 2 installs it from `$CORE_DIR/lib`), so an exported copy would be a
+    second, stale one - and the rule "the Core beside the mirror is the one this rig installs" already
+    refuses exactly that.
+    """
+    manifest = _real_manifest()
+    host_scripts = [row["name"] for row in manifest["host_scripts"]]
+    assert "rig.conf" not in host_scripts, "the live config carries this installation's addresses and keys"
+    for helper in ("envfile.py", "filestore.py", "provider_map.py"):
+        assert helper not in host_scripts, "%s arrives with the Core artifact, never in this export" % helper
+    assert os.path.isfile(os.path.join(ROOT, "devtools-stacks", "host-scripts", "rig.conf.example"))
 
 
 def test_the_export_carries_a_complete_rigcore_install_and_store_cli(tmp_path):
@@ -246,11 +249,12 @@ def test_the_export_carries_a_complete_rigcore_install_and_store_cli(tmp_path):
     libdir = tmp_path / "lib"                     # stands in for /usr/local/lib, where a rig keeps its host scripts
     libdir.mkdir()
     shutil.copy(out / "devtools-stacks/host-scripts/rigconf.py", libdir)
-    real_envfile = "/usr/local/lib/envfile.py"
-    if os.path.isfile(real_envfile):
-        shutil.copy(real_envfile, libdir)         # a provisioned host's own copy wins over the stand-in
-    else:
-        (libdir / "envfile.py").write_text(_ENVFILE_STANDIN, encoding="utf-8")
+    # The two Core helpers beside it, byte for byte from the pinned Core: the export does not carry
+    # them (the Core artifact does), and a stand-in would hide a chain the real one would fail on.
+    for helper in ("envfile.py", "filestore.py"):
+        source = os.path.join(CORE_LIB, helper)
+        assert os.path.isfile(source), "the pinned Core beside this checkout has no lib/%s" % helper
+        shutil.copy(source, str(libdir / helper))
     conf = tmp_path / "rig.conf"
     conf.write_text("KIT_DIR=free-llm-studio\n", encoding="utf-8")
     env = dict(os.environ, **ENV_BASE, RIG_CONF=str(conf), PYTHONPATH=str(libdir))

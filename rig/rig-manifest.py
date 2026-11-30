@@ -174,10 +174,8 @@ HOST_SCRIPTS = [
     ("shared-map-gen", "the shared-dependency map, from what the projects declare"),
     # this rig, and the next one
     ("rig-ops-mcp", "mint and check the bearer of the rig-ops HTTP route on the panel host; the one secret the route asks for"),
-    ("rig.conf", "the few facts that differ between rigs - shipped with neutral defaults, see `defaults` below"),
-    ("rig.conf.example", "the public template a clean rig copies to /etc/rig.conf; the live rig.conf travels with the same rows, its per-installation values rewritten by the defaults below"),
+    ("rig.conf.example", "the install template: a clean rig copies it to /etc/rig.conf. Only the template travels - the live rig.conf carries one installation's addresses, keys and time zone"),
     ("rigconf.py", "how bash and python read them, environment first"),
-    ("envfile.py", "the one reader and writer of every KEY=value file (.env, rig.conf): one quote rule, mode before content"),
     ("rig-stack-env", "write the stack .env files a fresh host has none of"),
     ("rig-root-sane", "is this really the shared tree, or an empty mount point pretending to be it"),
     ("rig-inventory", "one picture of the whole rig: containers, timers, orphaned scripts"),
@@ -273,15 +271,14 @@ LITELLM_LEFT = [
 ]
 
 # Per-installation values that must ship as a default rather than as this rig's answer. The build applies
-# these before the general anonymiser, because `PROJECTS_ROOT=${PROJECTS_ROOT}` is not a default, it is a
-# broken file.
+# these before the general anonymiser: a placeholder that is still syntactically valid in its own file is a
+# substitution, while what the anonymiser does to the same line is a redaction.
+#
+# The live `rig.conf` is deliberately NOT in this table. It used to be: its rows rewrote one
+# installation's addresses into neutral defaults, which put a second, half-redacted copy of the install
+# config in every export and left the Core's helpers behind. What travels is the template
+# (`rig.conf.example`), and a public rig gets `envfile.py`/`filestore.py` with the Core artifact.
 DEFAULTS = [
-    ("devtools-stacks/host-scripts/rig.conf", r"^PROJECTS_ROOT=.*$", "PROJECTS_ROOT=/srv/projects",
-     "this rig's projects live on an NFS mount; a reader's do not"),
-    ("devtools-stacks/host-scripts/rig.conf", r"^KIT_DIR=.*$", "KIT_DIR=free-llm-studio",
-     "the directory name is the same for anybody who clones this, so it stays"),
-    ("devtools-stacks/host-scripts/rig.conf", r"^DEFAULT_LANG=.*$", "DEFAULT_LANG=",
-     "empty is what a fresh rig should get: mirror the user's language and add nothing (rig-i18n-28)"),
     # The proxy's router rules name this network's second DNS zone, and the pihole row of the
     # self-infrastructure skill names its two dev-domain names. Neither is a secret, but neither is a
     # reader's either: `rig-host-29` measured a fresh rig inheriting exactly these, so the export gives them
