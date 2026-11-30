@@ -87,16 +87,20 @@ def post_demo(ctx, data, caller):
             # named its own mDNS zone is not answered by a `.demo.local` literal.
             # Which printed address is which is read off the parsed host and port, never off the
             # line: a name that merely contains the zone and a zone that sits in a path are neither,
-            # and a line printed malformed is skipped rather than raising.
+            # a host that only ends with the zone is another demo's, and a line printed malformed is
+            # skipped rather than raising.
             zone = _config.rig_setting("DEV_DOMAIN", "now")
             demo_zone = _config.rig_setting("DEMO_DOMAIN", "local")
-            zones = tuple("." + z for z in (zone, demo_zone) if z)
+            # the two names `new-app` prints for this demo, and no other address in either zone: the
+            # wildcard one, and the mDNS one with a -demo suffix taken off (`${name%-demo}`).
+            mine = ("%s.%s" % (name, zone),
+                    "%s.%s" % (name[:-5] if name.endswith("-demo") else name, demo_zone))
             port, local = "", ""
             for url in urls:
                 host, published = _printed_address(url)
                 if published is not None:
                     port = port or url                       # the first one that works from anywhere
-                if host and not local and host.endswith(zones):
+                if host and not local and host in mine:
                     local = url
             known = panel.demos_known()
             known[name] = {"subdir": subdir, "kind": kind, "since": int(time.time()),
