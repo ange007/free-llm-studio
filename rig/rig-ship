@@ -527,10 +527,12 @@ CORE_NOT_SHIPPED = {
     "systemd/ollama-watchdog.timer": "lives on local-model CT 110, outside rig-ship",
     "litellm/model-audit": "the core's stand-in for oh-model-audit, which is what this rig runs (a fresh core install only)",
     "lib/pins.py": "read by the core's install.sh at install time only; on this rig rig-update reads the pins (pins/core.toml)",
+    "lib/release.py": "the core's release library, read by its own tools/release (and a later self-update); nothing on a rig host imports it yet",
 }
 # Whole core folders this rig never installs on a host, each with the reason (prefix -> why).
 CORE_NOT_SHIPPED_DIRS = {
     "agent-tools/": "a client-side agent plugin (OpenCode fl-orchestrate), set up on the machine that runs the agent, never on a rig host",
+    "tools/": "the core maintainers' release tool (tools/release), run from a checkout of the core, never on a rig host",
 }
 CORE_PIN_FILE = "core.pin"                                # at the repo root; its `tree` line is the git tree hash of core/
 CORE_PIN_LIVE = "/etc/litellm/CORE_PIN"                   # on 104: the deployed core commit, one line
