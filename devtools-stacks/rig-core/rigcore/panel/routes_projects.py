@@ -2,6 +2,7 @@
 project's base-branch selection and the sources/sync page, moved out of the review-server's `do_POST` unchanged (see
 `rigcore.panel.routes`)."""
 import time
+from urllib.parse import urlsplit
 
 import rigcore.common.config as _config
 from rigcore import _legacy_panel as panel
@@ -14,6 +15,20 @@ except ImportError:
     RIGCORE_BASEPINESEL_WHY = "base branch selection is unavailable"
 else:
     RIGCORE_BASEPINESEL_WHY = ""
+
+
+def _printed_address(url):
+    """The `(hostname, port)` one address `new-app` printed actually names, `("", None)` when it does not parse.
+
+    `urlsplit` answers both, and raises for a line printed malformed (an unbalanced `[`, a port that is
+    not a number): that costs the demo one address, never a 500. Reading the parse rather than the line
+    is what keeps a path, or a host that merely contains the zone, out of the zone's name.
+    """
+    try:
+        parts = urlsplit(url)
+        return (parts.hostname or ""), parts.port
+    except ValueError:
+        return "", None
 
 
 @routes.post_route("/api/packs")
@@ -60,18 +75,29 @@ def post_demo(ctx, data, caller):
         panel.note_action("demo up", "%s <- %s (%s)" % (name, subdir, kind), answer.get("output") or answer,
                     caller=caller)
         if answer.get("ok"):
-            # `new-app` prints two addresses: the `<name>.<zone>` one, which only resolves where
-            # somebody added it by hand, and a published port, which works from any machine on the
-            # network. The second is the one a person can actually click, so it is kept first.
+            # `new-app` prints its addresses: the `<name>.<zone>` one, which only resolves where
+            # somebody added it by hand, a published port, which works from any machine on the
+            # network, and the mDNS name in `DEMO_DOMAIN`, which resolves where mDNS answers. The
+            # second is the one a person can actually click, so it is kept first.
             urls = [line.split("URL:", 1)[1].split("(")[0].strip()
                     for line in (answer.get("output") or "").splitlines() if "URL:" in line]
-            # Same order as `dash_demos`: a published port, then the wildcard zone's name, read
-            # through the one door (`DEV_DOMAIN`) so this matches what sk-run prints on any rig.
-            # A `.demo.local` address is recorded only as a last resort, because nothing resolves it.
+            # Same order as `dash_demos`: a published port, then the zone's name, read through the
+            # two doors (`DEV_DOMAIN` for the wildcard Traefik name, `DEMO_DOMAIN` for the mDNS one
+            # `new-app` publishes beside it) so this matches what it prints on any rig - a rig that
+            # named its own mDNS zone is not answered by a `.demo.local` literal.
+            # Which printed address is which is read off the parsed host and port, never off the
+            # line: a name that merely contains the zone and a zone that sits in a path are neither,
+            # and a line printed malformed is skipped rather than raising.
             zone = _config.rig_setting("DEV_DOMAIN", "now")
-            port = next((u for u in urls if u.rsplit(":", 1)[-1].isdigit()), "")
-            local = next((u for u in urls if "." + zone in u), "") or \
-                next((u for u in urls if ".demo.local" in u), "")
+            demo_zone = _config.rig_setting("DEMO_DOMAIN", "local")
+            zones = tuple("." + z for z in (zone, demo_zone) if z)
+            port, local = "", ""
+            for url in urls:
+                host, published = _printed_address(url)
+                if published is not None:
+                    port = port or url                       # the first one that works from anywhere
+                if host and not local and host.endswith(zones):
+                    local = url
             known = panel.demos_known()
             known[name] = {"subdir": subdir, "kind": kind, "since": int(time.time()),
                            "url": port or local or ("http://%s.%s" % (name, zone)),
