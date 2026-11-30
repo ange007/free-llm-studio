@@ -963,7 +963,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   The kit's pair is rig-rename-kit's.
 - Why: owner, 2026-10-25: v2 = Storages and rclone sources, WebDAV, bisync, all from the panel, installed by the repo's scripts.
 
-### The task store `refs/rig/tasks` (bookkeeping design 2026-10-23; steps 1-9 in the tree, no project cut over)
+### The task store `refs/rig/tasks` (bookkeeping design 2026-10-23; steps 1-9 in the tree; a NEW project starts on the store, and an existing one says so in its own `.freellm/taskstore` or the rig's list)
 - Rule: a project's task files may live in the git reference `refs/rig/tasks` of its own repository (not a branch: clone, `push --all` and
   `branch` never see it), written ONLY by `rigcore.common.taskstore` (private index, `commit-tree`, one compare-and-swap `update-ref`; every
   write names the blob it expects per path, a stale one is refused "<rel> changed meanwhile"; the lock is `<git dir>/rig-tasks.lock`, stale
@@ -971,8 +971,11 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   disk: the copy on disk is laid down by `sync` (and `rig-state`), and the pages of the panel write through `commit_copy` (= commit + sync).
   Operator door: `rig-taskstore {init,status,log,put,sync,replay,shadow,cutover,rollback}` (CT 109).
 - Which revision a reader asks is decided in ONE place, `taskfile.place_rev` (where is the task now) and `taskfile.history_rev` (when did the file
-  move). Until a project is listed in `RIG_TASKS_STORE_PROJECTS` (env or /etc/rig.conf, data) both are the base branch / HEAD: nothing reads the
-  store yet. A reader whose revision does not resolve says UNKNOWN, never open or done (`taskfile.rev_sh` / `rev_resolves`).
+  move). Nobody reads the store until the project SAYS it is on it, in one of two places and never both: its own tracked `.freellm/taskstore`
+  (first line the word `store` - what a NEW project starts with, 2026-11-30, read from the base's COMMITTED tree and the MAIN tree, so no working
+  copy and no room branch can move the project) or the rig's list `RIG_TASKS_STORE_PROJECTS` (env or /etc/rig.conf, data - `rig-taskstore cutover`'s
+  door, for a project that lived on its branch first). `taskfile.marked_store` and `taskfile.cut_over` are the one reader; nothing infers it from
+  the store ref's existence or from `docs/TASKS`' absence from the branch. A reader whose revision does not resolve says UNKNOWN, never open or done (`taskfile.rev_sh` / `rev_resolves`).
 - Mirror and publication (step 2): `mirror-sync`'s TIMER (and a plain run) carries `refs/rig/tasks` and `refs/rig/best/*` to `/srv/git`, which is
   what restic backs up; the `reference-transaction` hook does not (a store write must not wait for a push); the list is the conf's `@carry` line.
   GitHub gets the base branch only: `rig-publish setup` sets `remote.origin.push` to the base on every tree with an origin, `rig-publish <project>`
@@ -2870,9 +2873,22 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - New project: `POST /api/dash/new-project` `preview` (writes nothing: the path, the files, the git steps and what is NOT done here) then `create` with
   the preview's `confirm` digest. An optional `branch` in either step names the initial branch of the local repository (the preview shows it, the
   confirm digest is the previewed branch's, so a create for another branch is refused stale; a name git may not start a ref with is refused
-  `bad_branch`; omitted is `main`, the temporary door's shape). It makes `<PROJECTS_ROOT>/<name>` with README.md, .gitignore, a `.gitkeep` under its
-  `docs/TASKS/`, `git init -b <that>` and one commit by `owner`; nothing outside the root, nothing cloned or pushed, an existing name (any case, or the last segment
-  of a known project) refused. The name rule
+  `bad_branch`; omitted is `main`, the temporary door's shape). It makes `<PROJECTS_ROOT>/<name>` with README.md and .gitignore (holding
+  `/docs/TASKS/`), `git init -b <that>` and one commit by `owner`; nothing outside the root, nothing cloned or pushed, an existing name (any case, or the last segment
+  of a known project) refused. A new project also starts on the task store (2026-11-30, design 2026-10-23): one empty root commit in
+  `refs/rig/tasks`, no tracked `docs/TASKS/.gitkeep`, and the project's OWN declaration of the store - `.freellm/taskstore`, a tracked file whose
+  first line is the word `store` (2026-11-30), read from the base's COMMITTED tree (`git show HEAD:<path>` of the main tree) and never from the
+  working copy, so a MEGA sync, a restore, a stray `rm` or a room's uncommitted edit cannot move the project. What `rig-taskstore cutover`
+  leaves an existing project with, now what a NEW project starts with -
+  but by the project's own door rather than the rig's list: the file rides the repository (every clone, push, mirror and backup carries it), an
+  environment captured when the panel started can never route a new project the wrong way, and two creates cannot lose each other's list entry.
+  The reversal is the same file coming out: `rig-taskstore rollback` takes it away in the one base commit that puts `docs/TASKS` back. A store
+  that cannot be started is refused `failed`: what the call made is removed again and the project's tasks never fall back to the branch. The
+  whole project is built in a hidden `.name.<random>.tmp` directory under the projects root, the final name is claimed with one `mkdir` that
+  cannot pass over anything, and the staging is renamed into that claim: the path is not there and then is whole, a name that appeared meanwhile
+  is refused `exists` (never entered, never replaced), and a step that breaks leaves nothing visible
+  (`tests/tier2/test_new_project_starts_in_the_task_store_2026_11_30.py`). `adopt`, `clone` and `copy` keep the branch mode, and so does the
+  Telegram door's rooms. The name rule
   and the promise of the minimal folder are `rigcore.common.newproject`, shared with the Telegram "new project" button; that door still asks an agent room
   to make the folder (the bridge cannot write `/workspace` and an agent may not `git init` there), so only the panel door commits. Not done: the guard hooks
   (`oh-hooks-apply`), the test suite, the VM 105 stack (`sk-run`), and the project's automation, which stays `off` until Settings says otherwise. The
@@ -2898,7 +2914,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Pause: see "Hold a task before you work it by hand" above; the buttons ask for an optional reason and either hours or "until I resume".
 - Deploy set: `rigcore` (`devtools-stacks/rig-core/install --ref <sha>`, restarts review-server and studio-bridge), `review-server` (route wiring; rig-ship),
   `review-panel/taskctl.js`, `panel.css` and `pages/{projects,task}.html` (rig-ship), then `rig/slot-test <slot> --panel-smoke`. Tests: `tests/test_panel_project_task_controls_2026_10_19.py`,
-  `tests/tier2/test_panel_controls_api.py`.
+  `tests/tier2/test_panel_controls_api.py`, `tests/tier2/test_new_project_starts_in_the_task_store_2026_11_30.py`.
 
 ### The Proposals page: every proposed task in one place (2026-10-22)
 - Rule: the drafts in each project's `docs/TASKS/proposed/` are listed at `/proposed` (nav entry «Пропозиції», top bar and the phone's «ще» sheet, with a quiet

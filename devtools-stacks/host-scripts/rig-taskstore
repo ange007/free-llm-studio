@@ -24,8 +24,10 @@ cutover, in this order (design 2026-10-23, step 9):
   * the project is named in `RIG_TASKS_STORE_PROJECTS` (/etc/rig.conf, the one door of that file) and the copy is synced;
   * a dispatcher dry pass whose `verdicts` map equals the one from before the window, then `rig/rig-layout unquiesce`.
 
-rollback: the name leaves `RIG_TASKS_STORE_PROJECTS` (and is named in `RIG_TASKS_HISTORY_PROJECTS`, so the history keeps being read
-from the store), then ONE base commit re-adds `docs/TASKS` from the store tip. No history is lost and nothing reads the base's history.
+rollback: the reversal is the project's own door's. The name leaves `RIG_TASKS_STORE_PROJECTS` (and is named in
+`RIG_TASKS_HISTORY_PROJECTS`, so the history keeps being read from the store), or the project's own `.freellm/taskstore`
+(the file a project that STARTED on the store carries) comes out; then ONE base commit re-adds `docs/TASKS` from the
+store tip. No history is lost and nothing reads the base's history.
 
 Exit codes: 0 the door did what was asked, 1 it answered with data (nothing stored, a refused write, a shadow that
 mismatches, a rollback whose commit is in but whose setting did not go), 2 it declines to act on this project and
@@ -308,10 +310,13 @@ def cmd_cutover(root, args):
 def cmd_rollback(root, args):
     """Take a project out of the store and back onto its base branch, losing no history.
 
-    The name leaves `RIG_TASKS_STORE_PROJECTS` and is named in `RIG_TASKS_HISTORY_PROJECTS` (the history keeps being read from the store,
-    and `--incremental` replay resumes from the base), then ONE base commit re-adds `docs/TASKS` from the store tip with its
-    `.gitignore` lines taken out. The store ref itself is never removed. A refusal before anything is written answers 2; one after the branch commit is in
-    (the setting door failed) answers 1, because a commit is now in the base that the operator must know about."""
+    The reversal is the project's own door's: a project the cutover listed loses its `RIG_TASKS_STORE_PROJECTS` name and is named in
+    `RIG_TASKS_HISTORY_PROJECTS` (the history keeps being read from the store, and `--incremental` replay resumes from the base), while a
+    project that STARTED on the store (its own `.freellm/taskstore`) simply loses that file - it was never in the rig's list. Either way ONE
+    base commit then re-adds `docs/TASKS` from the store tip with its `.gitignore` lines taken out, and the marker's own removal rides in
+    that same commit (no minute in which the tasks are back on the branch and the store is still read). The store ref itself is never
+    removed. A refusal before the base commit answers 2; one after the branch commit is in (the setting door failed) answers 1, because
+    a commit is now in the base that the operator must know about."""
     if not _store.tip(root):
         say("refused: there is no task store here")
         return 2
@@ -335,6 +340,7 @@ def cmd_rollback(root, args):
         return 2
     name = _project_name(root)
     head = _store.tip(root)
+    marked = _taskfile.marked_store(root)        # the project's own declaration (a project that STARTED on the store): its reversal is the file coming out
     # the store's own copy, written back onto the branch through filestore - the store ref itself is never touched
     import rigcore.common.filestore as _fs
     try:
@@ -346,6 +352,14 @@ def cmd_rollback(root, args):
     except OSError as error:
         say("refused: the store's docs/TASKS could not be written into %s (%s)" % (root, error))
         return 2
+    if marked:                                   # the declaration leaves in the SAME commit as the tasks come back: no minute in which both are true
+        # the marker is in the base's COMMIT - that is what `marked_store` read - so `git rm` is the only way it leaves. It used to fall
+        # back to an `unlink` of the worktree copy: git would still track it, so the commit below would put `docs/TASKS` back while the
+        # store is still read (both doors true at once), and the answer would still say the rollback went through. A refusal is clean.
+        code, out, err = _git(root, "rm", "-q", "--", "/".join(_taskfile.MARKER))
+        if code != 0:
+            say("refused: the project's own %s could not be taken out of git (%s)" % ("/".join(_taskfile.MARKER), (err or out)[:160]))
+            return 2
     ignore_path = os.path.join(root, ".gitignore")
     lines = _ignore_lines(ignore_path)
     keep = [line for line in lines if line.strip() != IGNORE_LINE]
@@ -365,6 +379,10 @@ def cmd_rollback(root, args):
         say("refused: the commit did not go: %s" % (err or out)[:200])
         return 2
     # the setting after the commit: no window where the branch lacks the files and the store is not read
+    if marked:                                   # a project that STARTED on the store was never listed: its own file was the whole door
+        say("rolled back: %s tracks docs/TASKS on %s again (%s); its own %s is out, and /etc/rig.conf holds no name of it"
+            % (name, base, _git(root, "rev-parse", "HEAD")[1][:12], "/".join(_taskfile.MARKER)))
+        return 0
     try:
         _set_names(_taskfile.STORE_PROJECTS_KEY, [item for item in _names_of(_taskfile.STORE_PROJECTS_KEY) if item != name])
         _set_names(_taskfile.HISTORY_PROJECTS_KEY, sorted(set(_names_of(_taskfile.HISTORY_PROJECTS_KEY)) | {name}))

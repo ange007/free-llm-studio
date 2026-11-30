@@ -86,10 +86,15 @@ a minute ago it now asks the store.
 
 ## Rollback
 
-`rig-taskstore rollback <project>`: the name leaves `RIG_TASKS_STORE_PROJECTS` and is named in `RIG_TASKS_HISTORY_PROJECTS` (the
-history keeps being read from the store, and a later `replay --incremental` resumes from the base), the store's own copy is
-written back onto the branch, `/docs/TASKS/` comes out of `.gitignore`, and ONE base commit re-adds `docs/TASKS` from the store
-tip (`tasks back on the branch`). The store ref is never removed, so nothing is lost and nothing reads the base's history.
+`rig-taskstore rollback <project>`: the project's own door is what comes off. A project the cutover listed loses its
+`RIG_TASKS_STORE_PROJECTS` name and is named in `RIG_TASKS_HISTORY_PROJECTS` (the history keeps being read from the store, and a later
+`replay --incremental` resumes from the base), while a project that STARTED on the store (its own tracked `.freellm/taskstore`, first line the
+word `store` - what a new project from the panel starts with, read from the base's committed tree) simply loses that file: it was never in the
+rig's list. Either way the store's own
+copy is written back onto the branch, `/docs/TASKS/` comes out of `.gitignore`, the marker's own `git rm` rides in the SAME commit, and ONE base
+commit re-adds `docs/TASKS` from the store tip (`tasks back on the branch`) - no minute in which the tasks are back on the branch and the store
+is still read, and no working-copy edit that could undo the reversal without a commit. The store ref is never removed, so nothing is lost and
+nothing reads the base's history.
 
 A refusal before anything is written answers **2**; one after the branch commit is in (the conf door failed) answers **1**,
 because there is now a commit in the base that the operator must know about.

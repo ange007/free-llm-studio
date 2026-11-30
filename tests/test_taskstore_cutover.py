@@ -98,6 +98,17 @@ def cli(tmp_path, monkeypatch):
     return conftest._load_module_from_path(SCRIPT, "rig_taskstore", {"RIG_CONF": str(conf)})
 
 
+@pytest.fixture
+def marked(levelled):
+    """A project that says the store itself: its own committed `.freellm/taskstore` (first line the word `store`), with no name in
+    `RIG_TASKS_STORE_PROJECTS` - what a NEW project from the panel starts with (2026-11-30)."""
+    (levelled / ".freellm" / "taskstore").write_text("store\n", encoding="utf-8")
+    sh(levelled, "add", "--", ".freellm/taskstore")
+    sh(levelled, "commit", "-q", "-m", "the project's own declaration of the store")
+    assert tf.marked_store(str(levelled)) and not rigconf.get(tf.STORE_PROJECTS_KEY), "the marker is the only door"
+    return levelled
+
+
 def test_cutover_leaves_the_branch_in_one_commit_and_the_store_takes_over(levelled, cli, tmp_path):
     root = str(levelled)
     before = ts.tip(root)
@@ -181,6 +192,49 @@ def test_rollback_puts_the_stores_tip_back_on_the_branch_and_loses_no_history(le
     assert tf.history_rev(root) == tf.TASKS_REF, "the history keeps being read from the store"
     conf = (tmp_path / "rig.conf").read_text(encoding="utf-8")
     assert "RIG_TASKS_STORE_PROJECTS=" in conf and "RIG_TASKS_HISTORY_PROJECTS=%s" % root in conf
+
+
+def test_the_rollback_of_a_project_that_started_on_the_store_takes_its_own_declaration_out(marked, cli):
+    root = str(marked)
+    tip_before = ts.tip(root)
+    assert cli.main(["rollback", root]) == 0
+    assert not tf.marked_store(root) and not tf.cut_over(root), "the project's own file was the whole door, and it is out"
+    assert sh(marked, "ls-files", "--", ".freellm/taskstore").strip() == "", "the marker left the index and the tree"
+    assert tf.place_rev(root, "master") == "master", "the base answers again"
+    assert tf.is_task_project(root), "the tasks are on the branch"
+    assert ts.tip(root) == tip_before, "the store ref is never removed"
+    assert sh(marked, "status", "--porcelain") == ""
+    assert rigconf.get(tf.STORE_PROJECTS_KEY) == "" and rigconf.get(tf.HISTORY_PROJECTS_KEY) == "", \
+        "a project that started on the store was never listed: the rig's own file was not written"
+
+
+def test_a_rollback_whose_marker_git_cannot_take_out_is_refused_and_nothing_is_committed(marked, cli, monkeypatch, capsys):
+    """The marker is in the base's COMMIT (that is what `marked_store` read), so a refused `git rm` refuses the rollback: it may never be
+    taken out by an unlink of the worktree copy, because git would still track it and the next commit would put `docs/TASKS` back while
+    the store is still read - both doors true at once, with an answer that says the rollback went through (review 2026-12-01)."""
+    root = str(marked)
+    head_before, index_before = sh(marked, "rev-parse", "HEAD"), sh(marked, "write-tree")
+    assert tf.marked_store(root)
+
+    real_git = cli._git
+
+    def shut_the_door(root_, *rest):
+        if rest == ("rm", "-q", "--", "/".join(tf.MARKER)):
+            return 128, "", "the test shut the door"                     # an index lock, a read-only tree: git refuses the one step
+        return real_git(root_, *rest)
+
+    monkeypatch.setattr(cli, "_git", shut_the_door)
+    assert cli.main(["rollback", root]) == 2, "the declaration could not be taken out of git: refused, never a half rollback"
+    monkeypatch.undo()
+
+    assert "could not be taken out of git" in capsys.readouterr().out, "the answer names what was refused"
+    assert tf.marked_store(root), "the project still reads the store: no base commit moved either door"
+    assert sh(marked, "rev-parse", "HEAD") == head_before, "no base commit was made"
+    assert sh(marked, "write-tree") == index_before, "nothing was staged"
+    assert sh(marked, "ls-files", "--", ".freellm/taskstore").strip() == ".freellm/taskstore", "the marker is still tracked"
+    assert (marked / ".freellm" / "taskstore").is_file(), "and still in the tree: git did not take it out, and neither did anything else"
+    assert "/docs/TASKS/" not in ignore_lines(marked), "no .gitignore line was written"
+    assert rigconf.get(tf.STORE_PROJECTS_KEY) == "", "the rig's list holds no name of a project that started on the store"
 
 
 def test_a_refused_cutover_writes_nothing(levelled, cli):

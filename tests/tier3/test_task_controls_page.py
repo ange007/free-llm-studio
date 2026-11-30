@@ -11,6 +11,7 @@ import time
 import pytest
 
 import conftest
+import rigconf
 import test_inbox_page as inbox_page
 from test_inbox_page import SIZES, _context, _press
 
@@ -123,9 +124,16 @@ def test_pause_a_project_for_hours_and_the_pill_and_the_resume_button_follow(bro
     assert not errors, errors
 
 
-def test_a_new_project_is_previewed_then_confirmed_in_the_dialog(browser, review_server_live):
+def test_a_new_project_is_previewed_then_confirmed_in_the_dialog(browser, review_server_live, monkeypatch):
     base_url, token, rs, tmp_path = review_server_live
     _world(rs, tmp_path)
+    conf = tmp_path / "rig.conf"                       # a new project starts on the task store, and the store-projects setting goes through this one
+    conf.write_text("", encoding="utf-8")
+    monkeypatch.setenv("RIG_CONF", str(conf))
+    monkeypatch.setattr(rigconf, "CONF", str(conf))
+    import rigcore.common.taskfile as _taskfile
+    for key in (_taskfile.STORE_PROJECTS_KEY, _taskfile.HISTORY_PROJECTS_KEY):
+        monkeypatch.delenv(key, raising=False)
     context, page = _context(browser, "desk", "light")
     errors = _open(page, base_url)
     page.click("#newp")
