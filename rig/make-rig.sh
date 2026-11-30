@@ -271,7 +271,13 @@ found=$(find "$OUT" -name "keys.md" -o -name ".env" -o -name "state.json" 2>/dev
 # Empty is never correct: every path in the manifest is a tool, a unit or a document. A sync truncated
 # `model-bootstrap` to zero bytes, the build shipped it and still said "ready", and the failure only
 # appeared on a clean host in the one install step that runs it.
-found=$(find "$OUT" -type f -size 0 -not -name '.gitignore' 2>/dev/null | head -5)
+# Empty is never correct, with one named exception: a toolchain *fixture*'s own package marker is a
+# zero-byte `__init__.py` on purpose - the package under test does not have to import itself - and the six
+# such files the 2026-11-30 build shipped (`toolchains/*/fixture[-red]/tests/__init__.py`) refused over what
+# was a false alarm. Anything else that is zero bytes is a truncated source, and still refused.
+FIXTURE_PACKAGE_MARKER='toolchains/python[0-9]+/fixture(-red)?/tests/__init__\.py$'
+found=$(find "$OUT" -type f -size 0 -not -name '.gitignore' 2>/dev/null \
+        | grep -vE "$FIXTURE_PACKAGE_MARKER" | head -5)
 [ -n "$found" ] && { echo "$found" | sed 's/^/   EMPTY FILE (truncated source): /'; leak=1; }
 
 # Not a refusal. `make-core.sh` blocks on these because the core must be generic; this half is full of

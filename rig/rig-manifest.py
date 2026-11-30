@@ -277,6 +277,16 @@ DEFAULTS = [
      "the directory name is the same for anybody who clones this, so it stays"),
     ("devtools-stacks/host-scripts/rig.conf", r"^DEFAULT_LANG=.*$", "DEFAULT_LANG=",
      "empty is what a fresh rig should get: mirror the user's language and add nothing (rig-i18n-28)"),
+    # The proxy's router rules name this network's second DNS zone, and the pihole row of the
+    # self-infrastructure skill names its two dev-domain names. Neither is a secret, but neither is a
+    # reader's either: `rig-host-29` measured a fresh rig inheriting exactly these, so the export gives them
+    # a public placeholder instead. `.example.local` stays a syntactically valid traefik `Host()` rule, and
+    # `*.now` stays a syntactically valid zone row - the anonymiser cannot do this, because a
+    # `datetime.now()` call must survive unrewritten.
+    ("devtools-stacks/proxy/dynamic.yml", r"Host\(`([a-z0-9\-]+)\.home\.local`\)",
+     r"Host(`\g<1>.example.local`)", "the second zone is this installation's own; a reader's is not"),
+    ("devtools-stacks/openhands-canvas/skills/self-infrastructure/SKILL.md", r"`kontrl\.now`, `vicus\.now`",
+     r"`*.now`", "the two app names were this rig's dev domains; a reader's rig has its own"),
 ]
 
 # What must never travel, with the reason. Everything not named above is excluded by default; these are

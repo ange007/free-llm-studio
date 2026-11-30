@@ -623,6 +623,18 @@
    "match": "^DEFAULT_LANG=.*$",
    "replace": "DEFAULT_LANG=",
    "why": "empty is what a fresh rig should get: mirror the user's language and add nothing (rig-i18n-28)"
+  },
+  {
+   "path": "devtools-stacks/proxy/dynamic.yml",
+   "match": "Host\\(`([a-z0-9\\-]+)\\.home\\.local`\\)",
+   "replace": "Host(`\\g<1>.example.local`)",
+   "why": "the second zone is this installation's own; a reader's is not"
+  },
+  {
+   "path": "devtools-stacks/openhands-canvas/skills/self-infrastructure/SKILL.md",
+   "match": "`kontrl\\.now`, `vicus\\.now`",
+   "replace": "`*.now`",
+   "why": "the two app names were this rig's dev domains; a reader's rig has its own"
   }
  ],
  "readme": {
