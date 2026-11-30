@@ -38,6 +38,7 @@ lib/identity.py	{lib}/identity.py	644	lib	-
 lib/key_slots.py	{lib}/key_slots.py	644	lib	-
 lib/notify.py	{lib}/notify.py	644	lib	-
 lib/pins.py	{lib}/pins.py	644	lib	-
+lib/release.py	{lib}/release.py	644	lib	-
 lib/pkginstall.py	{lib}/pkginstall.py	644	lib	-
 lib/listing_price.py	{lib}/listing_price.py	644	lib	-
 lib/spend_window.py	{lib}/spend_window.py	644	lib	-

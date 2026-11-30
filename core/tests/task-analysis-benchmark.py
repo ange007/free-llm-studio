@@ -14,8 +14,10 @@ step landed, every case passes.
 The brief shape mirrors what a studio client sends: a leading `key: value` block
 (`acceptance:`, `check:`, `files:`), a blank line, then a `# title` and a body.
 """
+import atexit
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, "..", "lib"), os.path.join(HERE, "..", "litellm")]
 os.environ.setdefault("PROVIDER_REGISTRY", os.path.join(HERE, "..", "litellm", "providers-registry.json"))
 os.environ["FREE_LLM_ETC"] = tempfile.mkdtemp(prefix="ta-bench-etc-")     # never /etc/litellm
+atexit.register(shutil.rmtree, os.environ["FREE_LLM_ETC"], ignore_errors=True)
 for _key in list(os.environ):
     if _key.startswith("TASK_ANALYSIS_"):
         del os.environ[_key]

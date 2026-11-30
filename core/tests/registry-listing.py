@@ -14,10 +14,12 @@ Plain assertions: `python3 tests/registry-listing.py`. Claims:
   3. where and with which key: the description's url, auth and key parameter; an account with no description is listed by nobody
   4. a provider added to the registry with a listing description is listed with no code: an overlay entry is enough
 """
+import atexit
 import importlib.machinery
 import importlib.util
 import json
 import os
+import shutil
 import sys
 import tempfile
 
@@ -28,6 +30,7 @@ sys.path[:0] = [os.path.join(ROOT, "lib"), os.path.join(ROOT, "litellm")]
 os.environ["PROVIDER_REGISTRY"] = os.path.join(ROOT, "litellm", "providers-registry.json")
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
 SCRATCH = tempfile.mkdtemp(prefix="registry-listing-")
+atexit.register(shutil.rmtree, SCRATCH, ignore_errors=True)
 os.environ["PROVIDER_REGISTRY_LOCAL"] = os.path.join(SCRATCH, "registry.local.json")
 
 import provider_map                                          # noqa: E402

@@ -14,11 +14,13 @@ The providers below are registry entries used as fixtures; the code under test n
   3. the bar: fewer than RECENT_MIN_FAILED failures are a bad minute, unless one is a 402 that says the budget is spent; one answer in the hour
      keeps it working; calls refused for a model outside the plan are not the account's
 """
+import atexit
 import importlib.machinery
 import importlib.util
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import time
@@ -28,6 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 sys.path[:0] = [os.path.join(ROOT, "lib"), os.path.join(ROOT, "litellm")]
 SCRATCH = tempfile.mkdtemp(prefix="provider-recent-")
+atexit.register(shutil.rmtree, SCRATCH, ignore_errors=True)
 os.environ["PROVIDER_REGISTRY"] = os.path.join(ROOT, "litellm", "providers-registry.json")
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
 os.environ["FREE_LLM_ETC"] = SCRATCH

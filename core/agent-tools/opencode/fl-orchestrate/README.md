@@ -44,7 +44,35 @@ plain message, or with `/fl-run`. Flags go at the start of the message:
   question or do one small task; the report says `strategy: direct (forced, no assessment)`.
 
 The run report ends the coordinator's answer with a `## Result` section: what each passed stage found.
-If the plugin cannot run, use the build or plan agent directly.
+Switch to the `build` or `plan` agent before sending a task you want handled directly. A plain message to
+`fl-coordinator` uses managed orchestration when it contains a task; the coordinator decides from context.
+
+Briefs are sent to main and side stages in full, within 8000 characters and a 16 KiB assessment request.
+Oversized briefs are refused before dispatch. A bare confirmation or follow-up ("do it", "continue", "yes",
+in any language) does not start a new task or replay writes: the coordinator either answers from the
+conversation, passes the already-stated task it confirms (the report then shows both the user's message and
+the task that ran), or points at the exact `/fl-resume` command for an earlier run. A message that already
+carries the task is never rewritten by the coordinator. Repeating the message in the tool argument is
+ignored, including when the copy repeats leading mode flags. For a new standalone task shorter than
+48 characters, use `/fl-run`. A short message typed while a run waits for answers is the answer.
+
+For a longer specification, put one `@spec <path>` on the last line of a plain task or `/fl-run` brief:
+
+```text
+/fl-run --write Implement the workspace sync changes described in the specification.
+@spec docs/workspace-sync.md
+```
+
+The file must be non-empty UTF-8 Markdown, at most 16 KiB, at a workspace-relative path outside hidden
+directories. The brief should still describe the task: the assessment receives the brief, while child stages
+receive the full specification. The run stores the path and SHA-256. If the file changes or goes missing,
+the saved run cannot resume; use a new `/fl-run` for revised requirements.
+
+Only the completed final assistant step of the current child turn can supply a `StageResult`. An unconfirmed
+turn is reported separately from invalid JSON in a completed turn. A critical finding can be the result of
+a successful read-only diagnosis, but still blocks mandatory review. The stage deadline covers the entire
+attempt, including provider retries and native tools; timeout diagnostics show observed activity without
+extending the deadline.
 
 The agent picker shows `fl-coordinator`, `build` and `plan`. The stage agents (`fl-planner`, `fl-implementer`,
 `fl-reviewer`) are hidden subagents: the run starts them as child sessions and gives each stage its own model. The
@@ -115,5 +143,6 @@ not in provider.models of the OpenCode config - add it or re-run setup"); a prob
 
 ## Develop
 
-`npm test` runs every plugin test; the tests import the source modules directly, and `tests/test-package.js` builds the
+`npm test` runs the automated plugin tests. `tests/test-offline-smoke.js` is a manual check of an installed configuration.
+The automated tests import the source modules directly, and `tests/test-package.js` builds the
 package in a temporary copy and checks it. `npm run build` writes `dist/` (not committed).

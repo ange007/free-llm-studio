@@ -137,24 +137,26 @@ for (const [status, code] of [[401, "UNAUTHENTICATED"], [403, "FORBIDDEN"], [429
   ok(!r.ok && /redirect/.test(r.message), "assessment: redirect refused");
 }
 
-// --- request bound 16 KiB: oversized task+context is truncated, body fits ---
+// --- request bound 16 KiB: optional context yields to the complete task ---
 {
+  const task = "я".repeat(7990) + " no writes";
   const f = fakeFetch(async (state) => {
     const body = state.bodies[state.bodies.length - 1];
     ok(Buffer.byteLength(body, "utf8") <= 16 * 1024, "assessment: request body within 16 KiB bound");
+    ok(JSON.parse(body).task === task && JSON.parse(body).context === undefined, "assessment: keeps the actionable tail");
     return jsonRes(DOC);
   });
   const c = new AssessmentClient({ url: "http://x", getToken: () => "tok", fetchImpl: f.fn, now: () => 0 });
-  // Task alone is capped at 8000 chars; context fields push the body past 16 KiB,
-  // which triggers the shrink-to-fit path with the taskTruncated flag.
   const r = await c.assess({
-    task: "я".repeat(8000), // 2 bytes per char
+    task,
     context: {
       constraints: Array.from({ length: 12 }, () => "c".repeat(200)),
       repository_summary: "r".repeat(500),
     },
   });
-  ok(r.ok && r.diagnostics.taskTruncated === true, "assessment: oversized task truncated with flag");
+  ok(r.ok && r.diagnostics.contextOmitted === true, "assessment: optional context omitted with flag");
+  const tooLarge = await c.assess({ task: "ї".repeat(8001) });
+  ok(!tooLarge.ok && tooLarge.code === "PAYLOAD_TOO_LARGE", "assessment: refuses an oversized brief instead of cutting it");
 }
 
 // --- response bound ---

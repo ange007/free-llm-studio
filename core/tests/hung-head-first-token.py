@@ -21,10 +21,12 @@ no litellm, no network, nothing under /etc/litellm: `python3 tests/hung-head-fir
   5. the planner's mark (`latency_plan`): the stamped timeouts mark the head failing on its lane; an empty answer is a failure of the mark and no timeout
 """
 import asyncio
+import atexit
 import importlib
 import importlib.machinery
 import importlib.util
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -33,6 +35,7 @@ import types
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 WORK = tempfile.mkdtemp(prefix="hung-head-")
+atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 os.environ["LITELLM_CONFIG"] = os.path.join(WORK, "config.yaml")
 os.environ["FREE_LLM_ETC"] = WORK
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")

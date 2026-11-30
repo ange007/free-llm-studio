@@ -164,7 +164,7 @@ export function suggestFor({ kind, code, message = "", lane } = {}) {
   if (/no assessment token/i.test(text)) return "set assessment.tokenEnv or assessment.tokenFile, or run the connect script to save a connection";
   if (/ASSESSMENT_UNAVAILABLE/.test(text) && /unreachable|timed out|tunnel/i.test(text)) return "check that the gateway is reachable from this machine (network, VPN, the saved SSH tunnel) and that assessment.timeoutMs is not too small";
   if (/RATE_LIMITED|HTTP 429|rate.?limit|quota|too many requests/i.test(text)) return "the gateway or provider is rate limiting: wait for Retry-After, add another free route for the role, or set generation.escalation.onFreeUnavailable to subscription";
-  if (kind === "timeout" || /STAGE_TIMEOUT/.test(text)) return "raise limits.stageTimeoutMs, or give the role a faster lane / a smaller scope";
+  if (kind === "timeout" || /STAGE_TIMEOUT/.test(text)) return "check retry and native tool activity in the attempt diagnostic; give the stage a smaller scope";
   if (/context overflow|context_overflow/i.test(text)) return "route this role to a lane with a larger context, or split the task into smaller stages";
   if (/capability snapshot|CAPABILITY_UNVERIFIED/i.test(text)) return "refresh the capability snapshot: check the gateway is reachable and generation.capabilityMaxAgeSec is not too small";
   if (/permissions unavailable/i.test(text)) return "OpenCode did not return the agent's permission rules: check the fl-* agents are registered and restart OpenCode";

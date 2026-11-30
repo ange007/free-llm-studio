@@ -14,12 +14,10 @@
 
 import { realpathSync, statSync } from "node:fs";
 import { resolve, sep } from "node:path";
-import { ERR, ALLOWED, TASK_DIFFICULTIES, TASK_KINDS, findSecretShapes, validateAssessmentDocument } from "./contracts.js";
+import { ERR, ALLOWED, MAX_ASSESSMENT_REQUEST_BYTES as MAX_REQUEST_BYTES, taskFitsBrief, TASK_DIFFICULTIES, TASK_KINDS, findSecretShapes, validateAssessmentDocument } from "./contracts.js";
 
-const MAX_REQUEST_BYTES = 16 * 1024;
 const MAX_RESPONSE_BYTES = 128 * 1024;
 const MAX_CACHE_ENTRIES = 64;
-const MAX_TASK_CHARS = 8000;
 const MAX_CONTEXT_FIELDS = { repository_summary: 500, constraintLen: 200, constraintCount: 12 };
 
 const STATUS_TO_CODE = Object.freeze({
@@ -88,7 +86,7 @@ export class AssessmentClient {
 
   cacheKey(task, mode, context, policyVersionAllowlist) {
     const parts = [
-      AssessmentClient.normalizeTask(task).slice(0, MAX_TASK_CHARS),
+      AssessmentClient.normalizeTask(task),
       mode,
       JSON.stringify(context ?? null),
       (policyVersionAllowlist || ALLOWED.policyVersions).join(","),
@@ -115,31 +113,15 @@ export class AssessmentClient {
     }
 
     // Minimal allowlisted context only (spec 7.1). Unknown keys are dropped.
-    const cleanContext = sanitizeContext(context);
-    const body = { task: normTask.slice(0, MAX_TASK_CHARS), mode };
-    if (cleanContext) body.context = cleanContext;
-    let bodyText;
-    try {
-      bodyText = JSON.stringify(body);
-    } catch {
-      return this.fail(ERR.INVALID_REQUEST, "task could not be serialized", diag);
-    }
+    if (!taskFitsBrief(normTask)) return this.fail(ERR.PAYLOAD_TOO_LARGE, "complete brief exceeds the assessment request bound", diag);
+    let cleanContext = sanitizeContext(context);
+    const body = { task: normTask, mode };
+    let bodyText = JSON.stringify(cleanContext ? { ...body, context: cleanContext } : body);
     if (Buffer.byteLength(bodyText, "utf8") > MAX_REQUEST_BYTES) {
-      // Shrink the task until it fits; context already bounded.
-      const overhead = Buffer.byteLength(bodyText, "utf8") - Buffer.byteLength(normTask, "utf8");
-      let budget = MAX_REQUEST_BYTES - overhead;
-      while (budget > 200) {
-        const t = normTask.slice(0, budget);
-        const cand = JSON.stringify({ ...body, task: t });
-        if (Buffer.byteLength(cand, "utf8") <= MAX_REQUEST_BYTES) {
-          bodyText = cand;
-          break;
-        }
-        budget -= 500;
-      }
-      if (Buffer.byteLength(bodyText, "utf8") > MAX_REQUEST_BYTES)
-        return this.fail(ERR.PAYLOAD_TOO_LARGE, "request exceeds 16 KiB bound", diag);
-      diag.taskTruncated = true;
+      // Supplemental context is optional; the user's task is not.
+      cleanContext = null;
+      bodyText = JSON.stringify(body);
+      diag.contextOmitted = true;
     }
 
     const key = this.cacheKey(normTask, mode, cleanContext);

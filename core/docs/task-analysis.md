@@ -145,7 +145,7 @@ TASK_ANALYSIS_MAX_RETRIES=1
 
 ## Benchmark класифікаторів
 
-`tests/local/task-analysis-bench.py` (явно, з мережею, на гейтвеї) порівнює кандидати за
+`local-probes/task-analysis-bench.py` (явно, з мережею, на гейтвеї) порівнює кандидати за
 valid/schema-відповідністю, збігом type/decomposition/scores з еталонним набором (9 задач,
 мітки людини), затримкою і частотою fallback. Вердикт — зберігає: **найменш ресурсомісна
 модель, що проходить бар** (type_agree >= 0.7, score_close >= 0.7), не "розумніша".

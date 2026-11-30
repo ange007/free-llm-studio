@@ -19,9 +19,9 @@ export const WAITING = new Set(["awaiting_escalation", "awaiting_answer"]);
 const RUN_FIELDS = new Set([
   "runId", "state", "workspace", "parentSessionID", "rootMessageID", "task", "mode", "strategy",
   "stages", "order", "assessment", "premium", "paidDispatches", "childSessions", "recuts", "diagnostics", "startedAt", "updatedAt",
-  "qualityRevisions", "costUsd", "costUnknown", "paidCostUnknown", "pausedMs", "pausedSince", "analysis", "activeChildIds", "interrupted", "checkpointFingerprint", "executionConfig", "uncertainDispatch", "workspaceBusy", "workspaceBusySince", "lockWaitTreeChanged", "autoResume", "endFingerprint", "imageCount",
+  "qualityRevisions", "costUsd", "costUnknown", "paidCostUnknown", "pausedMs", "pausedSince", "analysis", "activeChildIds", "interrupted", "checkpointFingerprint", "executionConfig", "uncertainDispatch", "workspaceBusy", "workspaceBusySince", "lockWaitTreeChanged", "autoResume", "endFingerprint", "imageCount", "briefFile",
   "questions", "answers", "questionRounds", "questionSeq", "answeredCalls",
-  "problemNotes", "coordinatorWarning", "taskInfo", "classification", "classificationQuestions", "classificationPartial", "classificationReasks", "roundSeq", "roundOpenedAt", "awaitingClassification", "plainMessage", "direct", "writeNote", "assessmentRounds",
+  "problemNotes", "coordinatorWarning", "taskInfo", "taskFromContext", "rawTask", "classification", "classificationQuestions", "classificationPartial", "classificationReasks", "roundSeq", "roundOpenedAt", "awaitingClassification", "plainMessage", "direct", "writeNote", "assessmentRounds",
 ]);
 
 const SECRET_KEYS = new Set(["token", "accesstoken", "access_token", "refreshtoken", "refresh_token", "idtoken", "id_token", "bearer",

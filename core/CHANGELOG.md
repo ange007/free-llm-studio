@@ -3,6 +3,18 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## Unreleased
+
+- The plugin's JS suite is reproducible and CI-gated. `agent-tools/opencode/fl-orchestrate/package-lock.json` carries the `redis`/`@redis/*` subtree `@opencode/plugin` 2.3.0 pulls in, so `npm ci` reproduces the tree a fresh clone needs (measured: `npm ci --dry-run` on the committed lock exits 1 with six missing packages, rc=0 after the lock is regenerated; a clean `npm ci` then installs 345 packages in 8 s and `npm test` passes). `checks.yml` runs the plugin's suite as a job of its own (node 22, `npm ci` + `npm test`, the lock as the cache key), so a regression in the prebuilt JS package fails CI - the published artifact was previously covered by nothing. The aggregate runs the 41 registered files (the offline smoke stays a manual check of an installed configuration).
+- The core can cut its own release tags. `lib/release.py` (semver, `release.toml`, tag verification; stdlib only, installed beside the other `lib/` helpers) and `tools/release`
+  (`cut --candidate`, `withdraw`, `publish`, `describe`; maintainers only, not installed) refuse a cut on a dirty or suite-unproven tree, a failing `install.sh --dry-run`, an
+  engine the previous tag cannot read, and a `release.toml` `contract` that is not the level `docs/contract.md` section 0 states. Measured by `tests/release-lib.py` (14 checks) and
+  `tests/release-cut.py` (38 checks, throwaway repositories and a generated signing key). No tag is cut by this change.
+- `docs/contract.md` opens with `## 0. The contract level`: level 1 and the table of every file in it (`usage.json` 2, `guard.json` 1, `health.json` 2, `model-watch` report 2).
+  `tests/contract-level.py` reads each producer's own constant and fails when one differs from the table. Sections 2 and 3 now say what the producers write: `lane_on`,
+  `auto_routed`, `failures[].message`, `lanes`, `cooldowns`, `served`, and guard.json's `agent_lanes_ok`, `dead_lanes`, `gateway_down`.
+- `release.toml` gained `product`, `version = "0.0.0"`, `contract = 1`, `engine` and `side_effects`; `[third_party.litellm]`, which `install.sh` and `lib/pins.py` read, is unchanged.
+
 ## 2026-11-22 — a call records the time it waited in the gateway's own gates, and that time is not the provider's
 
 `chain_deadline.note_wait` stamps `rig_wait` ({gate: seconds}) and `rig_wait_s` on the request's spend-log row: `meter`, the counter slot quota_gate's filter waits for (up to
@@ -83,7 +95,7 @@ door, the CLI and the planner rows verified against a throwaway proxy on the gat
   shadows a real group named `task-analysis`. No lane's head, measurement or rating changes.
 * `install/manifest.tsv` rows (module, tool), `install/hooks.env.example` the `TASK_ANALYSIS_*` keys.
 * Docs: [docs/task-analysis.md](docs/task-analysis.md) (Ukrainian), contract section 1b.
-* Benchmark: `tests/local/task-analysis-bench.py` + `task-analysis-bench-lanes.py` (explicit, needs the network; not installed, run on the gateway host).
+* Benchmark: `local-probes/task-analysis-bench.py` + `local-probes/task-analysis-bench-lanes.py` (explicit, needs the network; not installed, run on the gateway host).
 
 ## 2026-11-11 — lane pools, the written lane order, the paid switch and a ceiling's reset have one owner each
 

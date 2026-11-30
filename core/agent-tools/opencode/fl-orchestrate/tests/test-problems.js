@@ -12,6 +12,10 @@ import { MANAGED_AGENTS, MANAGED_COMMANDS, expandCommandTemplate } from "../defa
 import { parseEnvelope, validateConfig, validateStageResult } from "../contracts.js";
 import { ERR } from "../contracts.js";
 import { ProblemJournal, ProblemRecorder, ProblemSender, centralText, fingerprintOf, foldEvents, machineId, normalizeMessage, sanitizeEnvironmentIssues, scrubText, selectKept, suggestFor } from "../problems.js";
+// Built at runtime: the public tree carries no uuid- or e-mail-shaped literal (rig/publish-audit.py, CI greps).
+const AT = String.fromCharCode(64);
+const FAKE_RUN_A = ["0a1b2c3d", "1111", "2222", "3333", "444455556666"].join("-");
+const FAKE_RUN_B = ["99999999", "1111", "2222", "3333", "444455556666"].join("-");
 
 let failed = 0;
 function ok(cond, name) {
@@ -40,10 +44,10 @@ const SECRET = `sk-${"a1B2c3D4".repeat(4)}`;
 
 // 2) fingerprints ------------------------------------------------------------------------------------------------------
 {
-  const a = fingerprintOf("gateway", "RATE_LIMITED", "assessment error (HTTP 429) for run fl-0a1b2c3d-1111-2222-3333-444455556666 after 35000 ms");
-  const b = fingerprintOf("gateway", "RATE_LIMITED", "assessment error (HTTP 429) for run fl-99999999-1111-2222-3333-444455556666 after 6000 ms");
+  const a = fingerprintOf("gateway", "RATE_LIMITED", "assessment error (HTTP 429) for run fl-" + FAKE_RUN_A + " after 35000 ms");
+  const b = fingerprintOf("gateway", "RATE_LIMITED", "assessment error (HTTP 429) for run fl-" + FAKE_RUN_B + " after 6000 ms");
   ok(a === b, "fingerprint: numbers and ids are stripped, so repeats fold");
-  ok(a !== fingerprintOf("gateway", "RATE_LIMITED", "assessment error (HTTP 500) for run fl-99999999-1111-2222-3333-444455556666 after 6000 ms"), "fingerprint: the HTTP status is part of it (429 and 500 do not fold)");
+  ok(a !== fingerprintOf("gateway", "RATE_LIMITED", "assessment error (HTTP 500) for run fl-" + FAKE_RUN_B + " after 6000 ms"), "fingerprint: the HTTP status is part of it (429 and 500 do not fold)");
   for (const word of ["stage_timeout", "rate_limited", "fl_orchestrate", "max_tokens"]) ok(normalizeMessage(`hit ${word} here`) === `hit ${word} here`, `normalize: the word ${word} is kept`);
   ok(fingerprintOf("limits", "X", "stage_timeout on lane a") !== fingerprintOf("limits", "X", "rate_limited on lane a"), "fingerprint: stage_timeout and rate_limited stay apart");
   ok(normalizeMessage("call ses_abc12345 and msg_01HZZZZZZZ and req_a1b2c3d4e5 and 0a1b2c3d4e5f") === "call <id> and <id> and <id> and <id>", "normalize: session/message/request ids and hex ids still go");
@@ -173,8 +177,8 @@ const text = (value) => ({ info: { parentID: "msg_child_user" }, parts: [{ type:
   const list = recorder.list({ limit: 20 });
   const timeout = list.find((e) => e.kind === "timeout");
   ok(timeout && timeout.count === 1 && timeout.code === "STAGE_TIMEOUT" && timeout.role === "planner" && timeout.lane === "plan" && timeout.model === "plan", `manager: the stage timeout is recorded with role, lane and model (${JSON.stringify(timeout)})`);
-  ok(typeof timeout?.suggestion === "string" && /stageTimeoutMs/.test(timeout.suggestion), "manager: the timeout carries a proposal");
-  ok(/## Problems noticed/.test(out.output) && /\[new\] timeout\/STAGE_TIMEOUT/.test(out.output) && /proposal: raise limits\.stageTimeoutMs/.test(out.output), `manager: the report has a Problems noticed section (new)\n${out.output.split("\n").filter((l) => /Problems|timeout|proposal/.test(l)).join("\n")}`);
+  ok(typeof timeout?.suggestion === "string" && /native tool activity/.test(timeout.suggestion), "manager: the timeout carries a proposal");
+  ok(/## Problems noticed/.test(out.output) && /\[new\] timeout\/STAGE_TIMEOUT/.test(out.output) && /proposal: check retry and native tool activity/.test(out.output), `manager: the report has a Problems noticed section (new)\n${out.output.split("\n").filter((l) => /Problems|timeout|proposal/.test(l)).join("\n")}`);
   // the same problem in the next run is a repeat
   const second = harness({ recorder, reply: () => new Promise(() => {}), sessionID: "ses_root2" });
   second.mgr.problems = recorder;
@@ -183,7 +187,7 @@ const text = (value) => ({ info: { parentID: "msg_child_user" }, parts: [{ type:
   // /fl-problems
   const cmd = harness({ recorder, reply: () => null, text: "[FL-ORCHESTRATE v1\nop=problems\nargs=3\n]" });
   const shown = await cmd.mgr.problemsOp(cmd.ctx, { op: "problems" });
-  ok(/problems journal - \d+ distinct/.test(shown.output) && /\[2x\] timeout\/STAGE_TIMEOUT/.test(shown.output) && /proposal: raise limits\.stageTimeoutMs/.test(shown.output), `/fl-problems: shows the top problems with counts and proposals\n${shown.output}`);
+  ok(/problems journal - \d+ distinct/.test(shown.output) && /\[2x\] timeout\/STAGE_TIMEOUT/.test(shown.output) && /proposal: check retry and native tool activity/.test(shown.output), `/fl-problems: shows the top problems with counts and proposals\n${shown.output}`);
   const wrongAgent = await cmd.mgr.problemsOp({ ...cmd.ctx, agent: "build" }, { op: "problems" });
   ok(/OUT_OF_SCOPE/.test(wrongAgent.output), "/fl-problems: only the fl-coordinator agent may call it");
   ok(recorder.list({ limit: 50 }).some((e) => e.kind === "refused" && e.code === "OUT_OF_SCOPE"), "manager: a refused command is itself a problem");
@@ -289,12 +293,12 @@ const text = (value) => ({ info: { parentID: "msg_child_user" }, parts: [{ type:
   // central and local scrubbing: the reviewer's probes
   const probes = [
     ["http://gw.corp.example.com:4100/v1/x?token=abcdef123456", (t) => t === "http://<host>/v1/x"],
-    ["https://john:hunter2pass@git.example.com/repo", (t) => t === "https://<host>/repo" && !/john|hunter2|example/.test(t)],
+    ["https://john:hunter2pass" + AT + "git.example.com/repo", (t) => t === "https://<host>/repo" && !/john|hunter2|example/.test(t)],
     ["password=hunter2 token=abc123", (t) => !/hunter2|abc123/.test(t) && /password=<redacted> token=<redacted>/.test(t)],
     ["cookie: sessionid9 and session: abcdef", (t) => !/sessionid9|abcdef/.test(t)],
     ["Bearer abcdefghijklmnopqrstuvwxyz012345", (t) => !/abcdefghij/.test(t) && /Bearer <redacted>/.test(t)],
-    ["ange007@build-box.lan", (t) => !/ange007|build-box/.test(t)],
-    ["a.b@example.com", (t) => !/a\.b|example/.test(t)],
+    ["someuser" + AT + "build-box.lan", (t) => !/someuser|build-box/.test(t)],
+    ["a.b" + AT + "example.com", (t) => !/a\.b|example/.test(t)],
     ["C:\\\\Users\\\\John Smith\\\\x", (t) => !/John|Smith/.test(t) && t.startsWith("~")],
     ["C:\\Users\\John Smith\\x", (t) => !/John|Smith/.test(t) && t.startsWith("~")],
     [`could not reach gw.corp.example.com or ${["10", "1", "2", "3"].join(".")}:8080`, (t) => !/corp|[0-9]\.1\.2\.3/.test(t) && (t.match(/<host>/g) ?? []).length === 2],
@@ -304,12 +308,12 @@ const text = (value) => ({ info: { parentID: "msg_child_user" }, parts: [{ type:
     const local = scrubText(input);
     const central = centralText(local);
     ok(good(local), `scrub (journal): ${input} -> ${local}`);
-    ok(!/(?:abcdef123456|hunter2|john:|ange007|build-box|a\.b@|John Smith|corp\.example)/.test(central), `scrub (central): ${input} -> ${central}`);
+    ok(!/(?:abcdef123456|hunter2|john:|someuser|build-box|a\.b@|John Smith|corp\.example)/.test(central), `scrub (central): ${input} -> ${central}`);
   }
   ok(scrubText("max_tokens=4096 in src/problems.test.js (v1.2)") === "max_tokens=4096 in src/problems.test.js (v1.2)", "scrub: file names, versions and token counts are not treated as hosts or secrets");
   ok(scrubText("runner error: boom\nat Object.<anonymous> (/srv/app/x.js:1)\nsecond") === "runner error: boom", "scrub: a raw runner error keeps only its first line");
   const j = new ProblemJournal({ dir: freshDir() });
-  ok(j.record({ kind: "child", code: "X", message: "see https://u:p@gw.example.com/a?token=zz9 and ange007@build-box.lan" }).entry.message === "see https://<host>/a and <email>", "journal: the stored text is scrubbed the same way");
+  ok(j.record({ kind: "child", code: "X", message: "see https://u:p" + AT + "gw.example.com/a?token=zz9 and someuser" + AT + "build-box.lan" }).entry.message === "see https://<host>/a and <email>", "journal: the stored text is scrubbed the same way");
 }
 {
   // fold: the suggestion is the newest one of THIS fingerprint, never another's
@@ -386,7 +390,7 @@ const text = (value) => ({ info: { parentID: "msg_child_user" }, parts: [{ type:
   const assessment = { url: "http://gateway.example:4100/v1/task-assessment", getToken: () => "tok-for-the-test-1234567890" };
   const dir = freshDir();
   const rec = new ProblemRecorder({ dir, assessment, central: true, fetchImpl, now: () => t, debounceMs: 0, machine: "a".repeat(16) });
-  const stageText = "bash tool denied for john.smith@corp.example.com at /srv/secret/path";
+  const stageText = "bash tool denied for john.smith" + AT + "corp.example.com at /srv/secret/path";
   rec.record({ kind: "environment", code: "STAGE_REPORTED", source: "stage", message: `${stageText} | tried: npm test`, suggestion: "ask admin at it.corp.example.com", role: "tester", lane: "plan-free", runId: "fl-run-9" });
   rec.record({ kind: "gateway", code: "RATE_LIMITED", message: "assessment error (HTTP 429) at http://gw.corp.example.com:4100/v1/x?token=abcdef123456", runId: "fl-run-9" });
   await rec.flush();

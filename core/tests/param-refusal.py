@@ -16,9 +16,11 @@ rig's splitter hung up at its 300 s the chain went on opening links for up to 90
   5. the caller gone: a request not streamed whose client has disconnected opens no further link, and says so; a stream is not probed
 """
 import asyncio
+import atexit
 import importlib
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -27,6 +29,7 @@ import types
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 WORK = tempfile.mkdtemp(prefix="param-refusal-")
+atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 os.environ["FREE_LLM_ETC"] = WORK
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
 os.environ["LITELLM_CONFIG"] = os.path.join(WORK, "config.yaml")

@@ -6,9 +6,11 @@ written; an unknown state is FAILED; the lock's hash is carried; no temporary fi
 a hook module with a planted import failure (a dependency that is gone) leaves no `loaded` entry, which is what `rig-update` reads as a
 configured callback that is missing.
 """
+import atexit
 import importlib.util
 import json
 import os
+import shutil
 import sys
 import tempfile
 
@@ -16,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 sys.path[:0] = [os.path.join(ROOT, "lib"), os.path.join(ROOT, "litellm")]
 SCRATCH = tempfile.mkdtemp(prefix="hookstate-")
+atexit.register(shutil.rmtree, SCRATCH, ignore_errors=True)
 FILE = os.path.join(SCRATCH, "run", "hooks.json")
 LOCK = os.path.join(SCRATCH, "litellm.lock")
 with open(LOCK, "w", encoding="utf-8") as handle:

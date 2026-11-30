@@ -93,9 +93,11 @@ export const planExecMethods = {
         }
         if (run._cancelRequested) { if (token) this.store.release(token); return; }
         if (!token) {
+          const stoppedAt = this.now();
           run.state = "blocked";
+          run.updatedAt = stoppedAt; // the transition is a real update: a copy loaded while the run was "queued" must not mask it on the next load (the updatedAt tie-break in _loadStored)
           run.workspaceBusy = true;
-          run.workspaceBusySince ??= this.now(); // the pause started above goes on until the run is resumed (see recover)
+          run.workspaceBusySince ??= stoppedAt; // the pause started above goes on until the run is resumed (see recover)
           run.diagnostics.push("Workspace is used by another managed write/check run; recover this pending run after it finishes.");
           this._problem(run, null, { kind: "lock", code: "WORKSPACE_BUSY", message: "Workspace is used by another managed write/check run: the write slot was not free within the stage timeout" });
           return;
@@ -108,9 +110,11 @@ export const planExecMethods = {
           const now = workspaceFingerprint(this.worktree);
           if (!now || now !== run.checkpointFingerprint) {
             this.store.release(token);
+            const stoppedAt = this.now();
             run.state = "blocked";
+            run.updatedAt = stoppedAt; // see the plain lock-timeout branch above: a loaded "queued" copy must not mask this state
             run.workspaceBusy = true;
-            run.workspaceBusySince = this.now();
+            run.workspaceBusySince = stoppedAt;
             run.lockWaitTreeChanged = true;
             this._startPause(run);
             run.diagnostics.push("The workspace changed while this run waited for the write lock, after some stages had already passed; nothing more was written. Check the changes, then type /fl-resume " + run.runId + " to go on from the current tree, or start a new /fl-run.");

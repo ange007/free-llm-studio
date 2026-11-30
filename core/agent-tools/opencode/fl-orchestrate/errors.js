@@ -19,6 +19,15 @@ function wording(data) {
   return [text(data.message), text(data.responseBody), ...meta].join("\n");
 }
 
+// Keep the known rejection actionable without copying a provider response or prompt into the journal.
+export function childErrorDetail(error) {
+  const label = [error?.name, error?.type].find((value) => /^[a-z][a-z0-9_.-]{0,63}$/i.test(text(value))) ?? "Error";
+  const status = error?.data?.statusCode ?? error?.status;
+  const modelTurnRejected = status === 400 && [error?.message, error?.data?.message, error?.data?.responseBody, error?.response?.body]
+    .some((value) => /requests ending with a model turn are not supported/i.test(text(value)));
+  return modelTurnRejected ? "child error: provider HTTP 400 rejected a request ending in a model turn" : `child error: ${label}`;
+}
+
 export function classifyChildError(error) {
   if (!error || typeof error !== "object") return "technical";
   const name = text(error.name);

@@ -38,7 +38,13 @@ const COORDINATOR_TOOLS = new Set(["fl_orchestrate", "question"]);
 const SESSION_AGENT_TTL_MS = 5000;
 const argsSchema = {
   type: "object",
-  properties: { op: { type: "string", enum: ["start", "resume", "answer", "problems"] }, runId: { type: "string" } },
+  properties: {
+    op: { type: "string", enum: ["start", "resume", "answer", "problems"] },
+    runId: { type: "string" },
+    // Only for op=start when the user's message is a bare confirmation/continuation of an already-stated task: the
+    // actual task, grounded in the conversation. Never for a message that already carries the task (refused).
+    task: { type: "string", maxLength: 8000 },
+  },
   required: ["op"],
   additionalProperties: false,
 };
@@ -395,7 +401,7 @@ export default Plugin.define({
         options: { codemode: false },
         description: invalid
           ? `Managed free-llm orchestration is unavailable because configuration is invalid: ${invalid}`
-          : "Start or resume the managed free-llm orchestration run. op=start for ANY user message sent to the fl-coordinator agent (plain message or /fl-run); op=resume only for the /fl-resume envelope; op=answer (+ runId) only right after you called the native question tool for a report that says AWAITING_ANSWER (the answers are read from that question tool result, never passed here). Call once per user message, immediately (the question tool may precede op=answer); task text and --read/--write/--dry flags are read from the user's own message, never passed as arguments.",
+          : "Start or resume the managed free-llm orchestration run. Decide the action from the conversation context, then call once per user message (the question tool may precede op=answer): op=start when the user's message contains a new actionable task, or when it is a bare confirmation or continuation of a task already stated or proposed in this conversation — in that one case pass the actual task via the task argument (grounded in what the user asked or confirmed, never invented; the run report shows both the user's message and the task that ran). A bare message with no task in the context, a question to you, or small talk starts no run: answer from context, or if the user wants to continue an earlier run, give the exact /fl-resume <id> command from its report. op=resume only for the /fl-resume envelope; op=answer (+ runId) only right after you called the native question tool for a report that says AWAITING_ANSWER (the answers are read from that question tool result, never passed here). The task text and the --read/--write/--dry flags are read from the user's own message and never passed as arguments, except the bare-confirmation task argument above.",
         input: argsSchema,
         async execute(input, toolContext) {
           if (invalid) {
@@ -426,7 +432,7 @@ export default Plugin.define({
               }
             }
             const result = input.op === "start"
-              ? await manager.start({ ...toolContext, abort: toolContext.signal }, { op: "start" })
+              ? await manager.start({ ...toolContext, abort: toolContext.signal }, { op: "start", ...(typeof input.task === "string" && input.task.trim() ? { task: input.task } : {}) })
               : input.op === "answer"
               ? await manager.answer({ ...toolContext, abort: toolContext.signal }, { op: "answer", runId: input.runId })
               : await manager.resume({ ...toolContext, abort: toolContext.signal }, { op: "resume", runId: input.runId });

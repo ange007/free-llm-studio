@@ -15,13 +15,17 @@ Plain assertions, no pytest, no network: `python3 tests/core-writes-through-file
      has no `discover` keyword; a sign-in with no `listing` is listed as its class says
   5. `model-setup` words its services from the registry (label, key variable, limits) and notes a local model from the bench's verdict
 """
+import atexit
 import contextlib
+import errno
+import fcntl
 import importlib.machinery
 import importlib.util
 import io
 import json
 import os
 import re
+import shutil
 import stat
 import sys
 import tempfile
@@ -30,6 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 LITELLM = os.path.join(ROOT, "litellm")
 SCRATCH = tempfile.mkdtemp(prefix="core-writes-")
+atexit.register(shutil.rmtree, SCRATCH, ignore_errors=True)
 sys.path[:0] = [os.path.join(ROOT, "lib"), LITELLM]
 os.environ["PROVIDER_REGISTRY"] = os.path.join(LITELLM, "providers-registry.json")
 os.environ["PROVIDER_REGISTRY_LOCAL"] = os.path.join(SCRATCH, "registry.local.json")
@@ -177,6 +182,123 @@ json.dump({"%s|broken-model:1b" % local: {"tools_ok": False}, "%s|good-model:1b"
 os.environ["BENCH_BIG_FILE"] = bench
 check("a local model whose measured verdict is False is noted, one that passed or was never measured is not",
       setup.local_note("broken-model:1b") and not setup.local_note("good-model:1b") and not setup.local_note("never-seen:7b"))
+
+print("6. the strict lock: only contention answers None, a broken file answers its own error")
+strict_path = os.path.join(SCRATCH, "strict.lock")
+old_umask = os.umask(0o022)
+try:
+    held = fs.try_lock(strict_path, strict=True, mode=0o644)
+    check("strict takes the lock of a free file and makes it 0644 & umask",
+          held is not None and stat.S_IMODE(os.stat(strict_path).st_mode) == 0o644)
+    waiting = fs.try_lock(strict_path, strict=True, mode=0o644)
+    check("strict answers None for a lock another process holds", waiting is None)
+    held.close()
+    again = fs.try_lock(strict_path, strict=True, mode=0o644)
+    check("strict takes it again once its holder is gone", again is not None)
+    again.close()
+    os.umask(0o077)
+    os.remove(strict_path)
+    narrow = fs.try_lock(strict_path, strict=True, mode=0o644)
+    check("strict's mode is 0644 & umask, not a fixed chmod: 0o077 leaves 0600",
+          narrow is not None and stat.S_IMODE(os.stat(strict_path).st_mode) == 0o600)
+    narrow.close()
+    os.umask(0o002)
+    plain_path = os.path.join(SCRATCH, "plain.lock")
+    plain = fs.try_lock(plain_path)
+    check("a caller with no arguments still makes its file the append open's 0666 & umask (0664 here)",
+          plain is not None and stat.S_IMODE(os.stat(plain_path).st_mode) == 0o664)
+    plain.close()
+finally:
+    os.umask(old_umask)
+
+real_flock, real_fdopen, seen, handles = fcntl.flock, os.fdopen, [], []
+
+
+def capture_fdopen(fd, *a, **kw):
+    handle = real_fdopen(fd, *a, **kw)
+    handles.append(handle)
+    return handle
+
+
+def interrupted_flock(fd, operation):
+    if len(seen) == 0:
+        seen.append(fd)
+        raise InterruptedError(errno.EINTR, "interrupted")             # a signal at the flock, not a refused lock
+    return real_flock(fd, operation)
+
+
+def no_locks_flock(fd, operation):
+    seen.append(fd)
+    raise OSError(errno.ENOLCK, "no locks available")                   # the kernel cannot grant any lock at all
+
+
+def with_filestore(flock, body):
+    fcntl.flock, os.fdopen = flock, capture_fdopen
+    try:
+        return body()
+    finally:
+        fcntl.flock, os.fdopen = real_flock, real_fdopen
+
+
+def strict_call():
+    return fs.try_lock(strict_path, strict=True, mode=0o644)
+
+
+answer = with_filestore(interrupted_flock, strict_call)
+check("strict answers None for a flock a signal interrupted", answer is None)
+check("a failed flock closes its handle", handles and handles[-1].closed)
+
+seen.clear(); handles.clear()
+raised_errno = None
+try:
+    with_filestore(no_locks_flock, strict_call)
+except OSError as exc:
+    raised_errno = exc.errno
+check("strict propagates a flock error that is not contention, with its own errno",
+      raised_errno == errno.ENOLCK and handles and handles[-1].closed, raised_errno)
+
+real_open = os.open
+
+
+def no_space(path, flags, mode=0o777, **kw):
+    if str(path).endswith("broken.lock"):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    if str(path).endswith("denied.lock"):
+        raise OSError(errno.EACCES, "Permission denied")
+    return real_open(path, flags, mode, **kw)
+
+
+os.open = no_space
+try:
+    broken = {}
+    for name, want in (("broken.lock", errno.ENOSPC), ("denied.lock", errno.EACCES)):
+        try:
+            fs.try_lock(os.path.join(SCRATCH, name), strict=True, mode=0o644)
+            broken[name] = None
+        except OSError as exc:
+            broken[name] = exc.errno
+    check("strict propagates the open's own error - ENOSPC and EACCES alike, immediately",
+          broken == {"broken.lock": errno.ENOSPC, "denied.lock": errno.EACCES}, broken)
+    lenient_path = os.path.join(SCRATCH, "broken.lock")
+    real_builtin, had_open, saved_open = open, hasattr(fs, "open"), getattr(fs, "open", None)
+
+    def no_space_builtin(path, *a, **kw):
+        if str(path).endswith("broken.lock"):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_builtin(path, *a, **kw)
+
+    fs.open = no_space_builtin
+    try:
+        lenient = fs.try_lock(lenient_path)
+        check("a caller with no arguments still answers None for a file it cannot open", lenient is None)
+    finally:
+        if had_open:
+            fs.open = saved_open
+        else:
+            del fs.open
+finally:
+    os.open = real_open
+
 
 print("\nFAILED: %d" % len(failed) if failed else "\nall ok")
 sys.exit(1 if failed else 0)

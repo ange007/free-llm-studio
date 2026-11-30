@@ -155,6 +155,16 @@ export const ENVELOPE_MARKER = "[FL-ORCHESTRATE v1";
 // a task that merely mentions "{{args}}" in a sentence still runs.
 const UNFILLED_TEMPLATE = /^\{\{[A-Za-z_][A-Za-z0-9_-]*\}\}$/;
 
+// The same cap applies at admission, assessment and handoff. Never drop part of an admitted brief.
+export const MAX_TASK_CHARS = 8000;
+export const MAX_ASSESSMENT_REQUEST_BYTES = 16 * 1024;
+export const taskFitsBrief = (task) => task.length <= MAX_TASK_CHARS &&
+  Buffer.byteLength(JSON.stringify({ task, mode: "heuristic" }), "utf8") <= MAX_ASSESSMENT_REQUEST_BYTES;
+// A plain message shorter than this (after flag stripping) is a bare confirmation or follow-up in ANY language ("yes",
+// "go ahead", a question to the assistant) unless the coordinator passes an explicit task: what such a message means is
+// a context judgment for the coordinator, not a word list the plugin could maintain.
+export const BARE_TASK_MAX_CHARS = 48;
+
 // Leading flags only (never inside the text): --write, --read, --dry, --direct in any order; the last of --read/--write wins.
 // --direct runs the task as one stage with no assessment, no questions and no plan.
 function leadingFlags(text, defaultWrite) {
@@ -958,6 +968,7 @@ const oneLine = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 // Options may be strings or {label, description}; `recommended` must name one of the options.
 export function normalizeQuestion(raw, source, id) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "question: object required" };
+  if (typeof raw.question !== "string") return { ok: false, error: 'question field: required string named "question", not "text"' };
   const text = oneLine(raw.question);
   if (!text || text.length > QUESTION_LIMITS.maxQuestionChars) return { ok: false, error: `question text: 1..${QUESTION_LIMITS.maxQuestionChars} chars` };
   if (raw.header !== undefined && raw.header !== null && (typeof raw.header !== "string" || oneLine(raw.header).length > 30)) {
@@ -974,6 +985,9 @@ export function normalizeQuestion(raw, source, id) {
       return { ok: false, error: `question option: label 1..${QUESTION_LIMITS.maxLabelChars} chars, description at most ${QUESTION_LIMITS.maxDescriptionChars}` };
     }
     options.push({ label, description });
+    if (entry?.recommended === true && raw.recommended == null) {
+      return { ok: false, error: 'question recommended: use the option label in "recommended" on the question, not a flag on the option' };
+    }
   }
   let recommended = null;
   if (raw.recommended !== undefined && raw.recommended !== null) {
@@ -1142,9 +1156,9 @@ export function validateStageResult(result, stageId, role) {
 }
 
 // Extract the final JSON object from a stage's concatenated text output.
-// One parse, no LLM repair (spec 11 step 5). Scans candidate object starts
-// from the end so a '{' inside a string of an earlier object cannot win.
-function matchBrace(text, start) {
+// Skip an entire top-level candidate, including strings and nested values.
+// An unterminated outer value must never expose a nested object as a result.
+function matchContainer(text, start) {
   let depth = 0;
   let inStr = false;
   let esc = false;
@@ -1157,8 +1171,8 @@ function matchBrace(text, start) {
       continue;
     }
     if (ch === '"') inStr = true;
-    else if (ch === "{") depth++;
-    else if (ch === "}") {
+    else if (ch === "{" || ch === "[") depth++;
+    else if (ch === "}" || ch === "]") {
       depth--;
       if (depth === 0) return i;
     }
@@ -1168,27 +1182,21 @@ function matchBrace(text, start) {
 
 export function extractFinalJson(text) {
   if (typeof text !== "string" || !text) return { ok: false, reason: "empty text" };
-  // The model's final StageResult may contain nested objects. Among all
-  // balanced, parseable object candidates pick the one that ends latest
-  // (rightmost close), tie-broken by the larger span - that is the outermost
-  // final object, not a nested field object.
-  let best = null;
-  for (let start = text.indexOf("{"); start !== -1; start = text.indexOf("{", start + 1)) {
-    const end = matchBrace(text, start);
-    if (end === -1) continue;
-    let value;
-    try {
-      value = JSON.parse(text.slice(start, end + 1));
-    } catch {
-      continue;
-    }
-    if (value === null || typeof value !== "object" || Array.isArray(value)) continue;
-    if (!best || end > best.end || (end === best.end && end - start > best.end - best.start)) {
-      best = { end, value };
-    }
+  const invalid = { ok: false, reason: "no valid final JSON object in output" };
+  const candidates = /[[{]/g;
+  // A StageResult is the last complete top-level OBJECT; a later complete array (prose "[1]", "[appendix]")
+  // is not the result. An unterminated candidate still fails the whole scan: taking a nested or an earlier
+  // object out of it would be the rescue the task forbids.
+  let last = "";
+  for (let hit; (hit = candidates.exec(text));) {
+    const end = matchContainer(text, hit.index);
+    if (end === -1) return invalid;
+    const span = text.slice(hit.index, end + 1);
+    if (span.startsWith("{")) last = span;
+    candidates.lastIndex = end + 1;
   }
-  if (!best) return { ok: false, reason: "no valid JSON object in output" };
-  return { ok: true, value: best.value };
+  if (!last) return invalid;
+  try { return { ok: true, value: JSON.parse(last) }; } catch { return invalid; }
 }
 
 // ---------------------------------------------------------------------------

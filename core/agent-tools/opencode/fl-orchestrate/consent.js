@@ -7,6 +7,7 @@ import { sameExecutionConfig } from "./contracts.js";
 import { bandOf, isPaidBand } from "./paid-policy.js";
 import { workspaceFingerprint } from "./workspace-state.js";
 import { EXEC_ROLES } from "./roles.js";
+import { briefFileError, readBriefFile } from "./brief-file.js";
 
 export const consentMethods = {
   // GUI consent entry points [P1-6]: the Approve/Deny buttons of the runs panel. A GUI click is the user's own
@@ -91,6 +92,20 @@ export const consentMethods = {
         run.state = "cancelled"; run._cancelRequested = true; run.updatedAt = this.now();
         this._persist(run); this._releaseWriter(run);
         return { ok: true };
+      }
+      if (run.briefFile) {
+        // The @spec fingerprint is bound to the specification the plan was built from: a changed (or missing) file is a
+        // different task, so the saved plan is refused instead of replayed. Waiting does not change the refusal, so the
+        // auto-resume treats it as permanent (resume-locks.js); a /fl-resume re-checks the file on every try.
+        try {
+          readBriefFile(this.workspace, run.briefFile.path, run.briefFile.sha256);
+        } catch (error) {
+          const detail = briefFileError(error);
+          const message = `the @spec file no longer matches the run's fingerprint (${detail}): the saved plan was built on the old specification, so nothing was replayed. Start a new /fl-run.`;
+          run.diagnostics.push(message);
+          run.updatedAt = this.now();
+          return ctx ? this._report(run, message) : { ok: false, code: "SPEC_CHANGED", state: run.state, error: message };
+        }
       }
       if (!sameExecutionConfig(run.executionConfig, this._executionConfig())) {
         // A run that waits for the user (consent, answers) is never stranded by a settings change: a denial, answers and a

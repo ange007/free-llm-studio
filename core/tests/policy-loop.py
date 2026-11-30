@@ -16,10 +16,12 @@ offline: `python3 tests/policy-loop.py`. Fake stage tools and a fake planner in 
   7. cadence: an `every` stage is due once its period is over, a clock stage only after its time of day, a covering stage runs instead of the covered
   8. merge_plan_asks: the whole plan when any asked for it, "" (the lane is dead) wins, verify and urgent restart when any asked
 """
+import atexit
 import importlib.machinery
 import importlib.util
 import io
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -27,6 +29,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 TMP = tempfile.mkdtemp(prefix="policy-loop-")
+atexit.register(shutil.rmtree, TMP, ignore_errors=True)
 TOOLS = os.path.join(TMP, "tools")
 OUT = os.path.join(TMP, "out")
 os.makedirs(TOOLS)
