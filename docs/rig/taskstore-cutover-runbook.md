@@ -31,6 +31,15 @@ a minute ago it now asks the store.
 3. Write down `dispatch.mode`, the base branch and `git rev-parse HEAD` of the canonical tree, and the project's `docs/TASKS`
    blob ids (`git ls-tree -r HEAD docs/TASKS`): the rollback's commit is judged against them. Then, with the rig still live and
    `dispatch.mode` set to `dry`, take ONE dispatcher pass's `verdicts` map: the comparison after the window is against it.
+   **Bind the map to the temperature it was taken at, or it is not a comparison** (measured 2026-11-30 on the pilot project):
+   a dry pass reads the dispatcher's `check_base` cache, which is keyed `(project, base head, command, class)` and holds whatever
+   was measured under whatever head stood when. A record warm under one head and a cold key under another are not the same
+   measurement - that asymmetry moved exactly one of the pilot's 26 verdicts in the first window (its `npm run lint` had measured
+   red under the old head, the cause an exit 127 - the call could not run - while the cutover commit's new key had no record).
+   So each map is taken as an ISOLATED snapshot: an in-memory empty `check_base`, `run=False` (no ServerKit run) or `run=True`
+   with the one base check asked once per head, no write into the dispatcher's state, the base head written down next to the
+   map, and both maps at the same temperature (both cold, or both fresh). Exact equality on the normalized entries is kept.
+   The method and the one moved pair, reproduced offline: `tests/test_cut_over_verdicts_taken_symmetrically_2026_11_30.py`.
 4. A fresh `rig-backup`. The cut-over is one commit and reversible; the snapshot is for the case where the operator is wrong.
 
 ## The window
@@ -51,6 +60,10 @@ a minute ago it now asks the store.
    `docs/TASKS/outside/` and takes the store's bytes back).
 9. The dispatcher's dry pass, then compare its `verdicts` map with the one from before the window. Equal: release.
    `rig/rig-layout unquiesce` and the panel's `dispatch.mode` back.
+   The comparison is against a map of the SAME temperature, and the base head of the post-window map is now the cutover's own
+   commit (`tasks leave the branch`, step 7): write it down next to the map. The two maps may differ over tasks whose only
+   changed fact is the base head the cutover's index-only commit moved - that difference is the measurement temperature, not
+   the tree, and the fix is a like-for-like re-measurement, never a relaxation of the exact equality (see step 3).
 10. The owner's PC: `git fetch` brings the commit; `docs/TASKS` is now ignored there, so `git status` stays clean without
     `git rm -r -q --cached docs/TASKS`. Push nothing by hand.
 
