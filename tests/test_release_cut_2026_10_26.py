@@ -100,7 +100,16 @@ def test_a_ready_tree_passes_every_check_and_a_dry_run_changes_nothing(world):
     assert world.calls[0][3:5] == ["--from", "installed"]
 
 
-def test_a_cut_commits_signs_verifies_and_pushes_the_tag_to_the_mirror_only(world, tmp_path):
+def test_a_cut_commits_signs_verifies_and_pushes_the_tag_to_the_mirror_only(world, tmp_path, monkeypatch):
+    run_git = world.git
+    pushes = []
+
+    def record_git(*args, **kwargs):
+        if args[0] == "push":
+            pushes.append(args[1:])
+        return run_git(*args, **kwargs)
+
+    monkeypatch.setattr(world, "git", record_git)
     code, lines = world.cut("minor")
     assert code == 0, lines
     assert world.git("log", "-1", "--format=%s")[1].strip() == "release 0.1.0"
@@ -112,7 +121,8 @@ def test_a_cut_commits_signs_verifies_and_pushes_the_tag_to_the_mirror_only(worl
     assert "- the first change" in world.git("tag", "-l", "--format=%(contents)", "v0.1.0")[1]
     mirror = lib.run_git(tmp_path / "mirror.git", world.env)
     assert lib.tag_commits(mirror) == {"v0.1.0": verdict["sha"]}
-    assert not any("github" in " ".join(c) for c in world.calls)
+    assert pushes == [("origin", "refs/tags/v0.1.0:refs/tags/v0.1.0")]
+    assert not any(os.path.basename(argv[0]) == "gh" for argv in world.calls)
 
 
 def test_the_next_cut_is_the_next_number_and_reads_the_previous_tag_as_its_base(world):
