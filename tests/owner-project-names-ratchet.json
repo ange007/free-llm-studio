@@ -531,7 +531,7 @@
   "pie-js": 1
  },
  "devtools-stacks/rig-core/rigcore/panel/mcp_demos.py": {
-  "pie-js": 6
+  "pie-js": 5
  },
  "devtools-stacks/rig-core/rigcore/panel/notices.py": {
   "libs/": 1
@@ -1320,6 +1320,10 @@
   "vicus": 2
  },
  "rig/publish-audit.sh": {
+  "kontrl": 1,
+  "vicus": 1
+ },
+ "rig/rig-manifest.py": {
   "kontrl": 1,
   "vicus": 1
  },

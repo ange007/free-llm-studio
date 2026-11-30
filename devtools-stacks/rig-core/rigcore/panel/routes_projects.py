@@ -3,6 +3,7 @@ project's base-branch selection and the sources/sync page, moved out of the revi
 `rigcore.panel.routes`)."""
 import time
 
+import rigcore.common.config as _config
 from rigcore import _legacy_panel as panel
 import rigcore.panel.routes as routes
 
@@ -59,19 +60,21 @@ def post_demo(ctx, data, caller):
         panel.note_action("demo up", "%s <- %s (%s)" % (name, subdir, kind), answer.get("output") or answer,
                     caller=caller)
         if answer.get("ok"):
-            # `new-app` prints two addresses: the `<name>.now` one, which only resolves where
+            # `new-app` prints two addresses: the `<name>.<zone>` one, which only resolves where
             # somebody added it by hand, and a published port, which works from any machine on the
             # network. The second is the one a person can actually click, so it is kept first.
             urls = [line.split("URL:", 1)[1].split("(")[0].strip()
                     for line in (answer.get("output") or "").splitlines() if "URL:" in line]
-            # Same order as `dash_demos`: a published port, then the `.now` wildcard. A
-            # `.demo.local` address is recorded only as a last resort, because nothing resolves it.
+            # Same order as `dash_demos`: a published port, then the wildcard zone's name, read
+            # through the one door (`DEV_DOMAIN`) so this matches what sk-run prints on any rig.
+            # A `.demo.local` address is recorded only as a last resort, because nothing resolves it.
+            zone = _config.rig_setting("DEV_DOMAIN", "now")
             port = next((u for u in urls if u.rsplit(":", 1)[-1].isdigit()), "")
-            local = next((u for u in urls if ".now" in u), "") or \
+            local = next((u for u in urls if "." + zone in u), "") or \
                 next((u for u in urls if ".demo.local" in u), "")
             known = panel.demos_known()
             known[name] = {"subdir": subdir, "kind": kind, "since": int(time.time()),
-                           "url": port or local or ("http://%s.now" % name),
+                           "url": port or local or ("http://%s.%s" % (name, zone)),
                            "url_alt": local if port else ""}
             panel.demos_save(known)
             panel._CACHE.pop("dash_demos", None)

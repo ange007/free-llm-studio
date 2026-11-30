@@ -71,6 +71,9 @@ INCLUDE = [
     # -- the application host's half of the channel
     ("devtools-stacks/app-host-scripts", "what runs behind the forced command on the application host: sk-run's verbs, worktrees, memory limits, routes, the permissions guard"),
 
+    # -- the rig's own machinery
+    ("devtools-stacks/rig-core", "the rigcore package: studio-bridge imports it unconditionally, the task store's one code path lives inside it, and the idempotent installer that lays it on a host (a missing package measured as `skipped: no devtools-stacks/rig-core/rigcore` in oh-provision step 5e, and a crash-looping bridge)"),
+
     # -- documents
     ("SETUP-NEW-RIG.md", "the runbook: what to register, install and configure, in order"),
     ("SETUP-NEW-RIG.uk.md", "the same runbook, Ukrainian - a translation of a public document, not private content"),
@@ -165,12 +168,14 @@ HOST_SCRIPTS = [
     # rooms and tasks
     ("room-outcome-audit", "a room that says finished and left its task file untouched did not finish anything"),
     ("room_keys.py", "a room's own gateway key: minted at dispatch, revoked when the room is gone"),
+    ("rig-taskstore", "the operator's door to the task store (`refs/rig/tasks` of a project's repository): build, fill and read the store, cut a project over and take it back"),
     ("project-brief", "the questions a project can only answer by being read, and whether the answers have aged"),
     ("project-map", "describe any project from its files, on detectors rather than one framework's shape"),
     ("shared-map-gen", "the shared-dependency map, from what the projects declare"),
     # this rig, and the next one
     ("rig-ops-mcp", "mint and check the bearer of the rig-ops HTTP route on the panel host; the one secret the route asks for"),
     ("rig.conf", "the few facts that differ between rigs - shipped with neutral defaults, see `defaults` below"),
+    ("rig.conf.example", "the public template a clean rig copies to /etc/rig.conf; the live rig.conf travels with the same rows, its per-installation values rewritten by the defaults below"),
     ("rigconf.py", "how bash and python read them, environment first"),
     ("envfile.py", "the one reader and writer of every KEY=value file (.env, rig.conf): one quote rule, mode before content"),
     ("rig-stack-env", "write the stack .env files a fresh host has none of"),
@@ -319,6 +324,11 @@ EXCLUDE_NOTES = [
      "`language-consistency`, where it is the *older* text - shipping both would publish a fixed file and "
      "its unfixed twin side by side"),
     ("*/ROLLBACK-*.md", "this installation's own incident records"),
+    ("devtools-stacks/sync/",
+     "the sync unit registry and the global ignore list: this installation's unit names, its third-party "
+     "storage pairs and its paths. The rigcore code reads a rig's registry from its own panel wherever "
+     "it runs, and `rig-core/install` stages these files in only when it finds them, so the decision is "
+     "that they stay with the installation that made them"),
     ("README.md, README.uk.md, docs/README-core.md",
      "written about this repository as a private mirror; the export opens with README-public.draft.md"),
     ("TROUBLESHOOTING.md",
@@ -357,6 +367,12 @@ DELIBERATE = [
     "devtools-stacks/systemd/ollama.service",
     "devtools-stacks/systemd/ollama-watchdog.*",
     "devtools-stacks/systemd/rig-health.*",
+    # The sync unit registry and the global ignore list: this installation's unit names, its third-party
+    # storage pairs and its paths. `rig-core/install` stages `devtools-stacks/sync` into the release only
+    # when it is present, and a new rig fills the same registry from its own panel, so the decision is
+    # that it does not travel - recorded here so the "nobody decided" check stays quiet about something
+    # that was, in fact, decided.
+    "devtools-stacks/sync/*",
 ]
 
 README = ("README-public.draft.md", "README.md")

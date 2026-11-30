@@ -59,6 +59,10 @@
    "why": "what runs behind the forced command on the application host: sk-run's verbs, worktrees, memory limits, routes, the permissions guard"
   },
   {
+   "path": "devtools-stacks/rig-core",
+   "why": "the rigcore package: studio-bridge imports it unconditionally, the task store's one code path lives inside it, and the idempotent installer that lays it on a host (a missing package measured as `skipped: no devtools-stacks/rig-core/rigcore` in oh-provision step 5e, and a crash-looping bridge)"
+  },
+  {
    "path": "SETUP-NEW-RIG.md",
    "why": "the runbook: what to register, install and configure, in order"
   },
@@ -267,6 +271,10 @@
    "why": "restart the canvas only when idleness is proven from disk"
   },
   {
+   "name": "canvas-workspace-guard",
+   "why": "recreate the canvas when its /workspace is bound to another filesystem than the project tree"
+  },
+  {
    "name": "oh-apply-config",
    "why": "bring the whole OpenHands configuration to its intended state, idempotently"
   },
@@ -319,6 +327,10 @@
    "why": "a room's own gateway key: minted at dispatch, revoked when the room is gone"
   },
   {
+   "name": "rig-taskstore",
+   "why": "the operator's door to the task store (`refs/rig/tasks` of a project's repository): build, fill and read the store, cut a project over and take it back"
+  },
+  {
    "name": "project-brief",
    "why": "the questions a project can only answer by being read, and whether the answers have aged"
   },
@@ -331,12 +343,24 @@
    "why": "the shared-dependency map, from what the projects declare"
   },
   {
+   "name": "rig-ops-mcp",
+   "why": "mint and check the bearer of the rig-ops HTTP route on the panel host; the one secret the route asks for"
+  },
+  {
    "name": "rig.conf",
    "why": "the few facts that differ between rigs - shipped with neutral defaults, see `defaults` below"
   },
   {
+   "name": "rig.conf.example",
+   "why": "the public template a clean rig copies to /etc/rig.conf; the live rig.conf travels with the same rows, its per-installation values rewritten by the defaults below"
+  },
+  {
    "name": "rigconf.py",
    "why": "how bash and python read them, environment first"
+  },
+  {
+   "name": "envfile.py",
+   "why": "the one reader and writer of every KEY=value file (.env, rig.conf): one quote rule, mode before content"
   },
   {
    "name": "rig-stack-env",
@@ -429,6 +453,10 @@
  ],
  "units": [
   {
+   "name": "rig-ops-mcp.service",
+   "why": "the rig-ops MCP server's own http route, on the panel host"
+  },
+  {
    "name": "canvas-lane-follow.service",
    "why": "follow the working lane"
   },
@@ -442,6 +470,14 @@
   },
   {
    "name": "canvas-watch.timer",
+   "why": "on a schedule"
+  },
+  {
+   "name": "canvas-workspace-guard.service",
+   "why": "the canvas bound to the real project tree"
+  },
+  {
+   "name": "canvas-workspace-guard.timer",
    "why": "on a schedule"
   },
   {
@@ -559,6 +595,30 @@
   {
    "name": "rig-dropins/model-watch-tell.conf",
    "why": "the drop-in that makes core's model-watch call the rig's notifier - the seam between the two halves, in one file"
+  },
+  {
+   "name": "rig-dropins/last-chance-scrub.service.d/10-rig-onfailure.conf",
+   "why": "who is told when a core unit fails: the core unit names no hook, this rig adds one"
+  },
+  {
+   "name": "rig-dropins/litellm-memory-watch.service.d/10-rig-onfailure.conf",
+   "why": "who is told when a core unit fails: the core unit names no hook, this rig adds one"
+  },
+  {
+   "name": "rig-dropins/litellm-reload-recheck.service.d/10-rig-onfailure.conf",
+   "why": "who is told when a core unit fails: the core unit names no hook, this rig adds one"
+  },
+  {
+   "name": "rig-dropins/quota-replan.service.d/10-rig-onfailure.conf",
+   "why": "who is told when a core unit fails: the core unit names no hook, this rig adds one"
+  },
+  {
+   "name": "rig-dropins/litellm-engine-watch.service.d/10-rig-onfailure.conf",
+   "why": "who is told when a core unit fails: the core unit names no hook, this rig adds one"
+  },
+  {
+   "name": "rig-dropins/litellm-snapshot.service.d/20-git-store-repair.conf",
+   "why": "the gateway's config store goes back to its last whole commit after a crash, before the core's snapshot writes it"
   }
  ],
  "litellm_tools": [
@@ -595,10 +655,6 @@
   {
    "what": "oh-model-bench",
    "why": "two divergent copies of this file exist in the tree, here and under `canvas-workspace`. The canvas copy travels because the canvas is what runs it; this one is left for the divergence to be resolved first"
-  },
-  {
-   "what": "rig-inventory-local",
-   "why": "byte-identical to `host-scripts/rig-inventory-local`, which travels. One copy, not two"
   },
   {
    "what": "llm-agent",
@@ -687,6 +743,10 @@
    "why": "this installation's own incident records"
   },
   {
+   "what": "devtools-stacks/sync/",
+   "why": "the sync unit registry and the global ignore list: this installation's unit names, its third-party storage pairs and its paths. The rigcore code reads a rig's registry from its own panel wherever it runs, and `rig-core/install` stages these files in only when it finds them, so the decision is that they stay with the installation that made them"
+  },
+  {
    "what": "README.md, README.uk.md, docs/README-core.md",
    "why": "written about this repository as a private mirror; the export opens with README-public.draft.md"
   },
@@ -705,27 +765,233 @@
    "devtools-stacks/litellm/rig-unit-failed"
   ],
   "claimed_by_neither": [
+   "devtools-stacks/host-scripts/ai",
+   "devtools-stacks/host-scripts/baked-files",
+   "devtools-stacks/host-scripts/bridge-apply",
+   "devtools-stacks/host-scripts/canvas-bash-events-prune",
+   "devtools-stacks/host-scripts/canvas-bash-events-prune.service",
+   "devtools-stacks/host-scripts/canvas-bash-events-prune.timer",
+   "devtools-stacks/host-scripts/canvas-worker-profiles",
    "devtools-stacks/host-scripts/code-index",
+   "devtools-stacks/host-scripts/container-limits",
+   "devtools-stacks/host-scripts/demo-idle",
+   "devtools-stacks/host-scripts/goal-watch-quiesce",
+   "devtools-stacks/host-scripts/goal-watch-run",
+   "devtools-stacks/host-scripts/infra_fault.py",
+   "devtools-stacks/host-scripts/kit-export",
+   "devtools-stacks/host-scripts/last-chance-key",
+   "devtools-stacks/host-scripts/litellm-config-backup.service",
+   "devtools-stacks/host-scripts/litellm-config-backup.timer",
+   "devtools-stacks/host-scripts/merge-crosscheck",
+   "devtools-stacks/host-scripts/merge-crosscheck.service",
+   "devtools-stacks/host-scripts/merge-crosscheck.timer",
+   "devtools-stacks/host-scripts/model-audit-report",
+   "devtools-stacks/host-scripts/model-audit.service",
+   "devtools-stacks/host-scripts/model-audit.timer",
+   "devtools-stacks/host-scripts/model-outcomes",
+   "devtools-stacks/host-scripts/model-outcomes.service",
+   "devtools-stacks/host-scripts/model-outcomes.timer",
+   "devtools-stacks/host-scripts/oh-context-meter",
+   "devtools-stacks/host-scripts/overseer_drafts.py",
+   "devtools-stacks/host-scripts/overseer_facts.py",
+   "devtools-stacks/host-scripts/pilot-room-flag",
+   "devtools-stacks/host-scripts/plan-coverage",
+   "devtools-stacks/host-scripts/project-notes-publish",
    "devtools-stacks/host-scripts/project-shapes",
+   "devtools-stacks/host-scripts/review-unsettle",
+   "devtools-stacks/host-scripts/rig-apphost-guard",
+   "devtools-stacks/host-scripts/rig-apphost-guard.service",
+   "devtools-stacks/host-scripts/rig-apphost-guard.timer",
    "devtools-stacks/host-scripts/rig-autodispatch",
-   "devtools-stacks/host-scripts/rig-autodispatch.conf.example",
+   "devtools-stacks/host-scripts/rig-backup",
+   "devtools-stacks/host-scripts/rig-backup-notify",
+   "devtools-stacks/host-scripts/rig-backup-offsite-watch.service",
+   "devtools-stacks/host-scripts/rig-backup-offsite-watch.timer",
+   "devtools-stacks/host-scripts/rig-backup-store.service",
+   "devtools-stacks/host-scripts/rig-backup-store.timer",
+   "devtools-stacks/host-scripts/rig-backup-verify-store.conf",
+   "devtools-stacks/host-scripts/rig-backup-verify.service",
+   "devtools-stacks/host-scripts/rig-backup-verify.timer",
+   "devtools-stacks/host-scripts/rig-backup.service",
+   "devtools-stacks/host-scripts/rig-backup.timer",
+   "devtools-stacks/host-scripts/rig-baseline-follow",
+   "devtools-stacks/host-scripts/rig-carry-tools",
+   "devtools-stacks/host-scripts/rig-dirt",
+   "devtools-stacks/host-scripts/rig-failed-units",
+   "devtools-stacks/host-scripts/rig-gateway-watch",
+   "devtools-stacks/host-scripts/rig-guest-trim",
+   "devtools-stacks/host-scripts/rig-guest-trim.service",
+   "devtools-stacks/host-scripts/rig-guest-trim.timer",
+   "devtools-stacks/host-scripts/rig-health-daily",
+   "devtools-stacks/host-scripts/rig-health-daily.service",
+   "devtools-stacks/host-scripts/rig-health-daily.timer",
+   "devtools-stacks/host-scripts/rig-health-morning.service",
+   "devtools-stacks/host-scripts/rig-health-morning.timer",
    "devtools-stacks/host-scripts/rig-hv-pull",
    "devtools-stacks/host-scripts/rig-idle-alarm",
+   "devtools-stacks/host-scripts/rig-load-governor",
+   "devtools-stacks/host-scripts/rig-load-governor.service",
+   "devtools-stacks/host-scripts/rig-load-governor.timer",
+   "devtools-stacks/host-scripts/rig-mech-report",
+   "devtools-stacks/host-scripts/rig-mega-mount-guard",
+   "devtools-stacks/host-scripts/rig-mega-mount-guard.service",
+   "devtools-stacks/host-scripts/rig-mega-mount-guard.timer",
+   "devtools-stacks/host-scripts/rig-mirror-drift",
+   "devtools-stacks/host-scripts/rig-nfs-stall-proof",
+   "devtools-stacks/host-scripts/rig-nightly-carry",
+   "devtools-stacks/host-scripts/rig-nightly-carry.service",
+   "devtools-stacks/host-scripts/rig-nightly-carry.timer",
+   "devtools-stacks/host-scripts/rig-nightly-tests",
+   "devtools-stacks/host-scripts/rig-nightly-tests.service",
+   "devtools-stacks/host-scripts/rig-nightly-tests.timer",
+   "devtools-stacks/host-scripts/rig-notify-unit-failed",
+   "devtools-stacks/host-scripts/rig-opencode",
    "devtools-stacks/host-scripts/rig-overseer",
+   "devtools-stacks/host-scripts/rig-remeasure",
+   "devtools-stacks/host-scripts/rig-remeasure.service",
+   "devtools-stacks/host-scripts/rig-remeasure.timer",
+   "devtools-stacks/host-scripts/rig-rest-server.service",
+   "devtools-stacks/host-scripts/rig-serial-log",
+   "devtools-stacks/host-scripts/rig-serial-log@.service",
+   "devtools-stacks/host-scripts/rig-setting",
+   "devtools-stacks/host-scripts/rig-stale-holds",
+   "devtools-stacks/host-scripts/rig-state",
+   "devtools-stacks/host-scripts/rig-state-check",
+   "devtools-stacks/host-scripts/rig-storage-guard",
+   "devtools-stacks/host-scripts/rig-storage-guard.service",
+   "devtools-stacks/host-scripts/rig-storage-guard.timer",
+   "devtools-stacks/host-scripts/rig-test-cap",
+   "devtools-stacks/host-scripts/rig-tree-skeletons",
+   "devtools-stacks/host-scripts/rig-update",
+   "devtools-stacks/host-scripts/rig-update-status.service",
+   "devtools-stacks/host-scripts/rig-update-status.timer",
+   "devtools-stacks/host-scripts/rig-watchdog-module.service",
+   "devtools-stacks/host-scripts/rig-worktree-gc",
+   "devtools-stacks/host-scripts/rig-worktree-gc.service",
+   "devtools-stacks/host-scripts/rig-worktree-gc.timer",
+   "devtools-stacks/host-scripts/rigguests.py",
+   "devtools-stacks/host-scripts/room-failures",
+   "devtools-stacks/host-scripts/room-failures-digest.service",
+   "devtools-stacks/host-scripts/room-failures-digest.timer",
+   "devtools-stacks/host-scripts/room-failures.service",
+   "devtools-stacks/host-scripts/room-failures.timer",
+   "devtools-stacks/host-scripts/room-preview-gc",
+   "devtools-stacks/host-scripts/room-superseded-close",
+   "devtools-stacks/host-scripts/room-superseded-close.service",
+   "devtools-stacks/host-scripts/room-superseded-close.timer",
+   "devtools-stacks/host-scripts/room-tool-block",
+   "devtools-stacks/host-scripts/route-verdicts",
+   "devtools-stacks/host-scripts/server-outage-levers",
+   "devtools-stacks/host-scripts/server-quiet-mode",
+   "devtools-stacks/host-scripts/server-quiet-mode-ssh",
+   "devtools-stacks/host-scripts/server-quiet-mode.service",
+   "devtools-stacks/host-scripts/server-quiet-mode.timer",
    "devtools-stacks/host-scripts/shared-checkout-write-watch",
    "devtools-stacks/host-scripts/sk-worktree-rooms",
    "devtools-stacks/host-scripts/sk-worktree-rooms.service",
    "devtools-stacks/host-scripts/sk-worktree-rooms.timer",
-   "devtools-stacks/systemd/model-deny-recheck.service",
-   "devtools-stacks/systemd/model-deny-recheck.timer",
+   "devtools-stacks/host-scripts/state-backup",
+   "devtools-stacks/host-scripts/task-forge",
+   "devtools-stacks/opencode/AGENTS.md",
+   "devtools-stacks/opencode/Dockerfile",
+   "devtools-stacks/opencode/compose.yaml",
+   "devtools-stacks/opencode/entrypoint.sh",
+   "devtools-stacks/opencode/fl-orchestrate-settings.json",
+   "devtools-stacks/opencode/opencode.json",
+   "devtools-stacks/opencode/commands/rig-scan.md",
+   "devtools-stacks/opencode/skills/LICENSE-superpowers",
+   "devtools-stacks/opencode/skills/SOURCE.txt",
+   "devtools-stacks/opencode/skills/brainstorming/SKILL.md",
+   "devtools-stacks/opencode/skills/brainstorming/builder-check-prompt.md",
+   "devtools-stacks/opencode/skills/brainstorming/visual-companion.md",
+   "devtools-stacks/opencode/skills/requesting-code-review/SKILL.md",
+   "devtools-stacks/opencode/skills/requesting-code-review/code-reviewer.md",
+   "devtools-stacks/opencode/skills/systematic-debugging/SKILL.md",
+   "devtools-stacks/opencode/skills/systematic-debugging/condition-based-waiting-example.ts",
+   "devtools-stacks/opencode/skills/systematic-debugging/condition-based-waiting.md",
+   "devtools-stacks/opencode/skills/systematic-debugging/defense-in-depth.md",
+   "devtools-stacks/opencode/skills/systematic-debugging/root-cause-tracing.md",
+   "devtools-stacks/opencode/skills/test-driven-development/SKILL.md",
+   "devtools-stacks/opencode/skills/test-driven-development/writing-good-tests.md",
+   "devtools-stacks/opencode/skills/verification-before-completion/SKILL.md",
+   "devtools-stacks/opencode/skills/writing-plans/SKILL.md",
+   "devtools-stacks/openhands-canvas/skills/task-writing/SKILL.md",
+   "devtools-stacks/openhands-canvas/skills/ws-demo/SKILL.md",
+   "devtools-stacks/openhands-canvas/skills-optional/delegate-a-self-contained-change/SKILL.md",
+   "devtools-stacks/portable-skills/README.md",
+   "devtools-stacks/portable-skills/cost-aware-development/SKILL.md",
+   "devtools-stacks/portable-skills/development-workflow/SKILL.md",
+   "devtools-stacks/portable-skills/free-llm-helper/SKILL.md",
+   "devtools-stacks/portable-skills/free-llm-long-task/SKILL.md",
+   "devtools-stacks/portable-skills/free-llm-rig-ops/SKILL.md",
+   "devtools-stacks/portable-skills/model-routing/SKILL.md",
+   "devtools-stacks/rig-backup.d/app-host.toml",
+   "devtools-stacks/rig-backup.d/bridge.toml",
+   "devtools-stacks/rig-backup.d/canvas-rooms.toml",
+   "devtools-stacks/rig-backup.d/canvas.toml",
+   "devtools-stacks/rig-backup.d/gateway.toml",
+   "devtools-stacks/rig-backup.d/hypervisor.toml",
+   "devtools-stacks/rig-backup.d/notify.toml",
+   "devtools-stacks/rig-backup.d/panel.toml",
+   "devtools-stacks/rig-backup.d/projects-secrets.toml",
+   "devtools-stacks/rig-backup.d/rig-archive.toml",
+   "devtools-stacks/rig-backup.d/stacks.toml",
+   "devtools-stacks/rig-backup.d/user-kontrl.toml.example",
+   "devtools-stacks/snippet-mcp/.env.example",
+   "devtools-stacks/snippet-mcp/Dockerfile",
+   "devtools-stacks/snippet-mcp/compose.yaml",
+   "devtools-stacks/snippet-mcp/server.py",
+   "devtools-stacks/snippet-mcp/write_code.py",
+   "devtools-stacks/snippet-mcp/skill/small-code-jobs/SKILL.md",
+   "devtools-stacks/systemd/container-limits.service",
+   "devtools-stacks/systemd/container-limits.timer",
+   "devtools-stacks/systemd/conv-retire.service",
+   "devtools-stacks/systemd/conv-retire.timer",
+   "devtools-stacks/systemd/demo-idle.service",
+   "devtools-stacks/systemd/demo-idle.timer",
+   "devtools-stacks/systemd/goal-watch-job@.service",
+   "devtools-stacks/systemd/goal-watch.service",
+   "devtools-stacks/systemd/goal-watch.timer",
+   "devtools-stacks/systemd/mcp-health.service",
+   "devtools-stacks/systemd/mcp-health.timer",
+   "devtools-stacks/systemd/model-bench-refresh.service",
+   "devtools-stacks/systemd/model-bench-refresh.timer",
+   "devtools-stacks/systemd/oh-context-meter.service",
+   "devtools-stacks/systemd/oh-context-meter.timer",
+   "devtools-stacks/systemd/oh-skills-sync.path",
+   "devtools-stacks/systemd/oh-skills-sync.service",
+   "devtools-stacks/systemd/project-map.service",
+   "devtools-stacks/systemd/project-map.timer",
+   "devtools-stacks/systemd/project-notes.service",
+   "devtools-stacks/systemd/project-notes.timer",
    "devtools-stacks/systemd/rig-autodispatch.service",
    "devtools-stacks/systemd/rig-autodispatch.timer",
+   "devtools-stacks/systemd/rig-failed-units.service",
+   "devtools-stacks/systemd/rig-failed-units.timer",
    "devtools-stacks/systemd/rig-hv-pull.service",
    "devtools-stacks/systemd/rig-hv-pull.timer",
    "devtools-stacks/systemd/rig-idle-alarm.service",
    "devtools-stacks/systemd/rig-idle-alarm.timer",
+   "devtools-stacks/systemd/rig-measure-job@.service",
+   "devtools-stacks/systemd/rig-mirror-drift.service",
+   "devtools-stacks/systemd/rig-mirror-drift.timer",
+   "devtools-stacks/systemd/rig-nfs-stall-proof.service",
+   "devtools-stacks/systemd/rig-nfs-stall-proof.timer",
+   "devtools-stacks/systemd/rig-notify@.service",
+   "devtools-stacks/systemd/rig-overseer.service",
+   "devtools-stacks/systemd/rig-overseer.timer",
+   "devtools-stacks/systemd/rig-stale-holds.service",
+   "devtools-stacks/systemd/rig-stale-holds.timer",
+   "devtools-stacks/systemd/rig-state.service",
+   "devtools-stacks/systemd/rig-test-cap.service",
+   "devtools-stacks/systemd/rig-test-cap.timer",
    "devtools-stacks/systemd/shared-checkout-write-watch.service",
-   "devtools-stacks/systemd/shared-checkout-write-watch.timer"
+   "devtools-stacks/systemd/shared-checkout-write-watch.timer",
+   "devtools-stacks/systemd/state-backup.service",
+   "devtools-stacks/systemd/state-backup.timer",
+   "devtools-stacks/systemd/docker.service.d/10-wait-for-mega.conf",
+   "devtools-stacks/systemd/pve-container@109.service.d/10-wait-for-mega.conf",
+   "devtools-stacks/systemd/rig-dropins/rig-onfailure.conf"
   ]
  }
 }

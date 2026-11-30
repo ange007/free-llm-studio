@@ -164,3 +164,141 @@ def test_the_skill_row_replaces_the_private_dev_domains(tmp_path):
     row = (out / "devtools-stacks/openhands-canvas/skills/self-infrastructure/SKILL.md").read_text(encoding="utf-8")
     assert all(domain not in row for domain in APP_DOMAINS)
     assert "`*.now`" in row
+
+
+# -- the rigcore package and the store CLI must travel, and must work where they land (2026-11-30) ----
+#
+# The export built before this carried neither the rigcore package nor the store CLI: `oh-provision` step
+# 5e measured `skipped: no devtools-stacks/rig-core/rigcore` on a clean host, studio-bridge's unconditional
+# `import rigcore` crash-looped the container, and the operator had no door to the task store. The rigcore
+# package is the rig's own machinery (studio-bridge imports it); it is not the Core subtree that travels as
+# its own release.
+RIGCORE = "devtools-stacks/rig-core"
+RIGCORE_CLI = "devtools-stacks/host-scripts/rig-taskstore"
+RIGCORE_TEMPLATE = "devtools-stacks/host-scripts/rig.conf.example"
+
+# A stand-in for the core's `lib/envfile.py`, which a public rig gets *with* the core artifact
+# (oh-provision step 2 installs it from `$CORE_DIR/lib`). rigconf needs only the KEY=value read here;
+# the real copy is preferred when the host running the test already has one in /usr/local/lib.
+_ENVFILE_STANDIN = '''"""A minimal stand-in for the core's lib/envfile.py (test fixture, not shipped)."""
+import io
+
+
+def read(path):
+    values = {}
+    try:
+        body = io.open(path, encoding="utf-8").read()
+    except OSError:
+        return values
+    for line in body.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, _, value = line.partition("=")
+        values[name.strip()] = value.strip().strip('"').strip("'")
+    return values
+'''
+
+
+def _real_manifest():
+    with open(os.path.join(ROOT, "docs/rig/manifest.json"), encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def test_the_manifest_names_the_rigcore_package_the_store_cli_and_the_template():
+    """By the manifest's one rule, a file travels because it is named: the rigcore package, the store CLI and
+    the /etc/rig.conf template must each have a row. The Core subtree stays out (it travels as its own release)."""
+    manifest = _real_manifest()
+    includes = [row["path"] for row in manifest["include"]]
+    host_scripts = [row["name"] for row in manifest["host_scripts"]]
+    assert RIGCORE in includes, "the rigcore package must be a named include entry"
+    assert "rig-taskstore" in host_scripts, "the operator door to the task store must be a named host script"
+    assert "rig.conf.example" in host_scripts, "the install template must be a named host script"
+    assert "core" not in includes and "core.pin" not in includes
+
+
+def test_the_export_carries_a_complete_rigcore_install_and_store_cli(tmp_path):
+    """Including the package must yield a complete rigcore code path and CLI, not just manifest rows: build the
+    real export, run its own installer into a throwaway root, import the package the way studio-bridge does,
+    reach the store CLI, and make a real store commit on a throwaway project repository."""
+    out = tmp_path / "out"
+    done = subprocess.run(["bash", os.path.join(ROOT, "rig", "make-rig.sh"), "--out", str(out)],
+                          capture_output=True, text=True, env=dict(os.environ, **ENV_BASE), timeout=600)
+    assert done.returncode == 0, done.stdout[-6000:]
+
+    for rel in ("rigcore/__init__.py", "install", "pkginstall.py", "_movelib.py", "moves.json",
+                "rigcore/common/taskstore.py", "rigcore/common/taskfile.py"):
+        assert (out / RIGCORE / rel).is_file(), "export lacks devtools-stacks/rig-core/%s" % rel
+    cli = out / RIGCORE_CLI
+    assert cli.is_file() and os.access(cli, os.X_OK), "export lacks an executable %s" % RIGCORE_CLI
+    assert (out / RIGCORE_TEMPLATE).is_file()
+
+    # The Core subtree, the gateway's keys and the bridge's learned state stay behind.
+    for stray in ("core", "core.pin", "keys.md"):
+        assert not (out / stray).exists()
+    for forbidden in (".env", "state.json"):
+        assert not list(out.rglob(forbidden)), forbidden
+
+    # The installer, run by the export itself into a throwaway host root: --no-restart keeps docker and
+    # systemd out of a clean-room run, and the bridge/goal-watch files are the export's own copies.
+    host = tmp_path / "host"
+    host.mkdir()
+    libdir = tmp_path / "lib"                     # stands in for /usr/local/lib, where a rig keeps its host scripts
+    libdir.mkdir()
+    shutil.copy(out / "devtools-stacks/host-scripts/rigconf.py", libdir)
+    real_envfile = "/usr/local/lib/envfile.py"
+    if os.path.isfile(real_envfile):
+        shutil.copy(real_envfile, libdir)         # a provisioned host's own copy wins over the stand-in
+    else:
+        (libdir / "envfile.py").write_text(_ENVFILE_STANDIN, encoding="utf-8")
+    conf = tmp_path / "rig.conf"
+    conf.write_text("KIT_DIR=free-llm-studio\n", encoding="utf-8")
+    env = dict(os.environ, **ENV_BASE, RIG_CONF=str(conf), PYTHONPATH=str(libdir))
+    installed = subprocess.run(
+        ["python3", str(out / RIGCORE / "install"), "--ref", "export-fixture",
+         "--source-dir", str(out), "--root", str(host),
+         "--bridge-path", str(out / "devtools-stacks/studio-bridge/bridge.py"),
+         "--goal-watch-path", str(out / "devtools-stacks/studio-bridge/goal-watch.py"),
+         "--no-restart"],
+        capture_output=True, text=True, env=env, timeout=300)
+    assert installed.returncode == 0, installed.stdout[-4000:] + installed.stderr[-1000:]
+    releases = sorted((host / ".rigcore-releases").iterdir())
+    assert len(releases) == 1, "the install staged a different number of releases: %r" % releases
+    manifest = json.loads((releases[0] / "MANIFEST.json").read_text(encoding="utf-8"))
+    assert manifest.get("sha") == "export-fixture", manifest
+    assert (host / "rigcore").is_symlink(), "the install left no live package link"
+    assert (host / "rigcore" / "common" / "taskstore.py").is_file(), "the live link does not reach the store module"
+
+    # Import the package exactly the bridge container's own import check does (install.py's
+    # verify_container_import is this same line, minus docker), with the store module added.
+    env = dict(env, PYTHONPATH=os.pathsep.join([str(host), str(libdir)]))
+    imported = subprocess.run(["python3", "-c",
+                               "import rigcore\nimport rigcore.common.taskstore as store\n"
+                               "print(rigcore.__version__)\nprint(store.REF)"],
+                              capture_output=True, text=True, env=env, timeout=120)
+    assert imported.returncode == 0, imported.stdout + imported.stderr
+    assert "refs/rig/tasks" in imported.stdout
+
+    # The operator's door reaches the installed package, and a real store write lands on a throwaway repo:
+    # init (the store ref exists), put (one proposed page), status, and the on-disk copy it syncs.
+    project = tmp_path / "project"
+    project.mkdir()
+    base = dict(env, GIT_AUTHOR_NAME="fixture", GIT_AUTHOR_EMAIL="fixture@example.local",
+                GIT_COMMITTER_NAME="fixture", GIT_COMMITTER_EMAIL="fixture@example.local")
+    subprocess.run(["git", "init", "-q", str(project)], check=True, env=base)
+    (project / "README.md").write_text("fixture project\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], check=True, cwd=project, env=base)
+    subprocess.run(["git", "commit", "-q", "-m", "base"], check=True, cwd=project, env=base)
+    batch = tmp_path / "batch"
+    batch.mkdir()
+    (batch / "TASK-FIXTURE.md").write_text("# a proposed task\n", encoding="utf-8")
+    for command in (["init", str(project)],
+                    ["put", str(project), str(batch), "-m", "fixture batch"],
+                    ["status", str(project)]):
+        ran = subprocess.run(["python3", str(cli)] + command, capture_output=True, text=True,
+                             env=base, timeout=120)
+        assert ran.returncode == 0, "rig-taskstore %s: %s%s" % (command[0], ran.stdout[-1500:], ran.stderr[-500:])
+    ref = subprocess.run(["git", "rev-parse", "refs/rig/tasks"], capture_output=True, text=True,
+                         cwd=project, env=base)
+    assert ref.returncode == 0, "no refs/rig/tasks after init and put"
+    assert (project / "docs/TASKS/proposed/TASK-FIXTURE.md").is_file()
