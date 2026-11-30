@@ -1,16 +1,20 @@
-"""The unit's lock on its two contracts that a router through the library almost lost (2026-11-30, after the review of
-`task/studio-release-guards-20261130`): the lock FILE is this module's own - created 0644 & umask, and a file that cannot be
-opened is this function's failure, with its own error, immediately - while the lock itself (the kernel flock on
-`jobs/<slug>.lock`) stays through filestore's `try_lock`, the one door. Measured failure: when the creation moved inside
+"""The unit's lock on its contracts that a router through the library almost lost (2026-11-30, after the review of
+`task/studio-release-guards-20261130`): a failure that is not a lock is this function's failure, with its own error,
+immediately - at the open (the file that cannot be opened) or at the flock (the lock the kernel refuses) - while the
+lock FILE stays 0644 & umask and the lock itself (the kernel flock on `jobs/<slug>.lock`) stays through filestore's
+`try_lock`, the one door. Measured failure: when the creation moved inside
 `try_lock`, its `open(path, "a")` created the file 0666 & umask and answered None for ANY OSError, so an EACCES or an
 ENOSPC at the open became a LOCK_WAIT wait and then a UnitLockBusy - the caller recorded "idle" and exited clean where
-the original code failed at once with its own error.
+the original code failed at once with its own error. The kernel refusing the lock it was asked for (ENOLCK and any other
+flock error that is not contention) answered the same silent None: a fourth proof of the same contract.
 
-The third proof is the one that must never regress while the other two are repaired: the exclusion is the real kernel
-flock, across two threads of one process, bounded, and released. Nothing touches a host: the scratch app host is the pause
-test's fixture, shared with it on purpose (the same lock, seen from the pause side and from the seam).
+The two proofs that must never regress while those are repaired are the lock file's mode and the exclusion itself: the
+exclusion is the real kernel flock, across two threads of one process, bounded, and released. Nothing touches a host:
+the scratch app host is the pause test's fixture, shared with it on purpose (the same lock, seen from the pause side and
+from the seam).
 """
 import errno
+import fcntl
 import itertools
 import os
 import stat
@@ -28,12 +32,11 @@ def _lock_path(mod, key, suffix=".lock"):
 
 def test_an_error_opening_the_lock_file_is_the_original_error_not_a_wait(pjobs, monkeypatch):
     """A full disk (ENOSPC) or an unopenable lock file (EACCES) at the open fails here and now: the original OSError, no poll,
-    no sleep - and nothing the lock guards is touched (no job state written, no runner called). `try_lock`'s None means a
-    held lock, so the creation cannot live inside it."""
+    no sleep - and nothing the lock guards is touched (no job state written, no runner called)."""
     mod, _root = pjobs
     boom = OSError(errno.ENOSPC, "No space left on device")
     name = mod.slug("shop") + ".lock"
-    real_os_open, real_open = os.open, open                        # the creating open here, and the door's own open there
+    real_os_open, real_open = os.open, open                        # the door's two shapes, so the proof holds either way
 
     def no_space(path, flags, mode=0o777, **kw):
         if str(path).endswith(name):                                 # the lock file, whichever door opens it
@@ -72,6 +75,31 @@ def test_the_lock_file_is_created_owner_only_writable_under_the_umask(pjobs):
                 assert stat.S_IMODE(os.stat(_lock_path(mod, key)).st_mode) == want, key
         finally:
             os.umask(before)
+
+
+def test_a_flock_the_kernel_cannot_grant_is_its_own_error_not_a_wait(pjobs, monkeypatch):
+    """ENOLCK at the flock - the kernel refusing to grant any lock at all - is this function's failure, with its own
+    errno: not a wait, not a UnitLockBusy, nothing the lock guards touched. It was the residual the first fix left: the
+    door answered None for every flock error alike, so only the open's errors travelled to the caller."""
+    mod, _root = pjobs
+    boom = OSError(errno.ENOLCK, "No locks available")
+
+    def no_locks(fd, operation, *a, **kw):
+        raise boom
+
+    monkeypatch.setattr(fcntl, "flock", no_locks)
+    ticks = itertools.count(0, 1)
+    sleeps, entered = [], []
+    with pytest.raises(OSError) as raised:
+        with mod.unit_lock("shop", wait=5, sleep=sleeps.append, clock=lambda: float(next(ticks))):
+            entered.append(True)
+    assert raised.value is boom and raised.value.errno == errno.ENOLCK
+    assert entered == [] and sleeps == []
+    system = UnitSystem(mod.unit_name("shop"), "inactive")
+    with pytest.raises(OSError):
+        mod.start("shop", "run", runner=system)
+    assert not [a for a in system.ran if a[0] in ("systemd-run", "systemctl")]
+    assert not os.path.exists(os.path.join(mod.projlib.STATE, "jobs", mod.slug("shop") + ".json"))
 
 
 def test_the_lock_is_the_real_kernel_flock_across_threads_and_the_release_frees_it(pjobs):

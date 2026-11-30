@@ -109,23 +109,23 @@ def hold(key):
 def unit_lock(key, wait=None, sleep=time.sleep, clock=time.time, pause_operation=False):
     """The unit's lock: what it serializes is the guard hold's write against a start's commit (its look and the systemd-run) and a run's
     commit (its lease taken, the record saying running), and the resume's removal - so a start whose look passed cannot commit its run
-    after the hold, and a run that was waking meets the hold at its own commit. It is a kernel flock on `jobs/<slug>.lock`: the file itself
-    is this function's - created here (`os.open`, 0644 & umask; a file that cannot be opened fails here, with its own error, never as a
-    wait) - and the lock is taken through filestore (`fs.try_lock`, the one door for a file the rig writes: its handle holds the flock
-    until it is closed), released by the process's death. Conflict resolution holds it through its file moves. The stop runs outside it
-    so a waiter the stop is about to end cannot wedge the holder. Pause and resume take the separate pause-operation lock before taking this lock; jobs never need that
+    after the hold, and a run that was waking meets the hold at its own commit. It is a kernel flock on `jobs/<slug>.lock`, taken in one
+    call through filestore (`fs.try_lock(path, strict=True, mode=0o644)`: the one door for a file the rig writes, which also creates the
+    file it does not find - 0644 & umask, the mode this module always made it). Its strict mode says None only for a lock another process
+    holds or a flock a signal interrupted; a file that cannot be opened or a flock refused for any other reason fails here, with its own
+    error, never reading as a wait. The handle holds the lock until it is closed, and the process's death releases it. Conflict resolution
+    holds it through its file moves. The stop runs outside it so a waiter the stop is about to end cannot wedge the holder.
+    Pause and resume take the separate pause-operation lock before taking this lock; jobs never need that
     outer lock. `wait` (LOCK_WAIT) bounds the asking: a lock nobody hands over inside it is a UnitLockBusy, whoever holds it. Both locks
     are local to the host owning projlib.STATE."""
     wait = LOCK_WAIT if wait is None else wait
     suffix = ".pause.lock" if pause_operation else ".lock"
     path = projlib.state_path(os.path.join(JOBS, slug(key) + suffix))
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o644)      # the file the flock is held on: created here, 0644 & umask...
-    os.close(fd)                                            # ... an unopenable file is this function's failure, with its own error
     deadline = clock() + wait
     while True:
-        handle = fs.try_lock(path)                          # the kernel flock through the one door: a None from here is a held lock
-        if handle is not None:
+        handle = fs.try_lock(path, strict=True, mode=0o644)   # one call through the one door: it creates the file (0644 & umask)
+        if handle is not None:                                # and a None from here is a held lock or a signal at the flock, nothing else
             break
         if clock() >= deadline:
             raise UnitLockBusy("the unit %s is locked: another operation is in progress, try again" % key)
