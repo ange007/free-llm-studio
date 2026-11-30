@@ -1,7 +1,8 @@
 """The packs, demo, project, new-project and sync POST routes live in `rigcore.panel.routes_projects` (2026-11-21), moved out of `do_POST` unchanged:
 each path is in `routes.ROUTES`, and each one's refusal answers the status and the error text the branch answered before the move (a fake request handler).
-What a raised demo keeps in `demos_known` is walked the same way (2026-11-30): a published port first, the zone's name second, both decided on the parsed
-host and port of the addresses the application host printed."""
+What a raised demo keeps in `demos_known` is walked the same way (2026-11-30): a published port first, the zone's
+name second - this demo's own name, exactly as printed - both decided on the parsed host and port of the addresses
+the application host printed."""
 import sys
 
 import conftest
@@ -104,6 +105,24 @@ def test_demo_up_takes_the_mdns_name_from_the_configured_demo_zone(tmp_path, mon
                    "URL: http://demo1.testdemo.example   (mDNS)\n",
                    **ZONES)
     assert (row["url"], row["url_alt"]) == (PORT, "http://demo1.testdemo.example")
+
+
+def test_demo_up_keeps_only_this_demos_name_in_its_zone(tmp_path, monkeypatch):
+    """`new-app` prints this demo's two names and no other address in its zones: another demo's name
+    that merely sits in the same zone - or this demo's own name without the mDNS suffix removed - is
+    not its address, even when that line is printed first."""
+    row = _demo_up(tmp_path, monkeypatch,
+                   "URL: http://other-demo.testtld   (another demo's name in the same zone)\n"
+                   "URL: http://198.51.100.10:8080   (the published port, no name needed)\n"
+                   "URL: http://shop-demo.testtld   (through Traefik, wherever *.testtld resolves to this host)\n",
+                   name="shop-demo", **ZONES)
+    assert (row["url"], row["url_alt"]) == (PORT, "http://shop-demo.testtld")
+    row = _demo_up(tmp_path, monkeypatch,
+                   "URL: http://198.51.100.10:8080   (the published port, no name needed)\n"
+                   "URL: http://shop-demo.testdemo.example   (the -demo suffix is not in the mDNS name)\n"
+                   "URL: http://shop.testdemo.example   (mDNS)\n",
+                   name="shop-demo", **ZONES)
+    assert (row["url"], row["url_alt"]) == (PORT, "http://shop.testdemo.example")
 
 
 def test_demo_up_reads_the_host_and_the_port_never_a_substring(tmp_path, monkeypatch):
