@@ -14,6 +14,8 @@ Plain assertions, no pytest, no network: `python3 tests/core-writes-through-file
   4. `provider-discover` lists through the account when the registry's `adapter.signin` names a listing module, for any provider; the registry
      has no `discover` keyword; a sign-in with no `listing` is listed as its class says
   5. `model-setup` words its services from the registry (label, key variable, limits) and notes a local model from the bench's verdict
+  6. the strict lock: only contention answers None, a broken file answers its own error
+  7. a refusal at the wrap of the descriptor the open made leaks no descriptor (a subprocess with an audit hook at the wrap)
 """
 import atexit
 import contextlib
@@ -27,6 +29,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 
@@ -211,13 +214,17 @@ try:
 finally:
     os.umask(old_umask)
 
-real_flock, real_fdopen, seen, handles = fcntl.flock, os.fdopen, [], []
+def open_fds_of(path):
+    out = []
+    for fd in os.listdir("/proc/self/fd"):
+        try:
+            if os.readlink("/proc/self/fd/" + fd) == path:
+                out.append(fd)
+        except OSError:
+            pass
+    return out
 
-
-def capture_fdopen(fd, *a, **kw):
-    handle = real_fdopen(fd, *a, **kw)
-    handles.append(handle)
-    return handle
+real_flock, seen = fcntl.flock, []
 
 
 def interrupted_flock(fd, operation):
@@ -232,30 +239,31 @@ def no_locks_flock(fd, operation):
     raise OSError(errno.ENOLCK, "no locks available")                   # the kernel cannot grant any lock at all
 
 
-def with_filestore(flock, body):
-    fcntl.flock, os.fdopen = flock, capture_fdopen
+def with_flock(flock, body):
+    fcntl.flock = flock
     try:
         return body()
     finally:
-        fcntl.flock, os.fdopen = real_flock, real_fdopen
+        fcntl.flock = real_flock
 
 
 def strict_call():
     return fs.try_lock(strict_path, strict=True, mode=0o644)
 
 
-answer = with_filestore(interrupted_flock, strict_call)
+answer = with_flock(interrupted_flock, strict_call)
 check("strict answers None for a flock a signal interrupted", answer is None)
-check("a failed flock closes its handle", handles and handles[-1].closed)
+check("a failed flock closes its handle: no descriptor to the lock file is left", open_fds_of(strict_path) == [])
 
-seen.clear(); handles.clear()
+seen.clear()
 raised_errno = None
 try:
-    with_filestore(no_locks_flock, strict_call)
+    with_flock(no_locks_flock, strict_call)
 except OSError as exc:
     raised_errno = exc.errno
 check("strict propagates a flock error that is not contention, with its own errno",
-      raised_errno == errno.ENOLCK and handles and handles[-1].closed, raised_errno)
+      raised_errno == errno.ENOLCK, raised_errno)
+check("a refused flock leaves no descriptor to the lock file", open_fds_of(strict_path) == [])
 
 real_open = os.open
 
@@ -298,6 +306,56 @@ try:
             del fs.open
 finally:
     os.open = real_open
+
+
+print("7. a refusal at the wrap of the descriptor the open made leaks no descriptor")
+wrap_lock = os.path.join(SCRATCH, "wrap.lock")
+WRAP_LEAK_CHECK = r'''
+import os, sys
+libdir, path = sys.argv[1], sys.argv[2]
+sys.path.insert(0, libdir)
+import filestore as fs
+wrap_refused, error = [], None
+
+def hook(event, args):
+    if event == "open" and args and isinstance(args[0], int) and args[0] >= 0:
+        try:
+            if os.readlink("/proc/self/fd/%d" % args[0]) == path:   # the very descriptor this lock file is made with
+                wrap_refused.append(True)
+                raise RuntimeError("audit: this descriptor may not be wrapped")
+        except OSError:
+            pass
+
+sys.addaudithook(hook)
+try:
+    handle = fs.try_lock(path, strict=True, mode=0o644)
+    if handle is not None:
+        handle.close()
+except BaseException as exc:
+    error = "%s: %s" % (type(exc).__name__, str(exc)[:80])
+leaked = []
+for fd in os.listdir("/proc/self/fd"):
+    try:
+        if os.readlink("/proc/self/fd/" + fd) == path:
+            leaked.append(fd)
+    except OSError:
+        pass
+import json
+print("REPORT " + json.dumps({"wrap_refused": bool(wrap_refused), "error": error, "leaked": leaked}))
+'''
+child = subprocess.run([sys.executable, "-c", WRAP_LEAK_CHECK, os.path.dirname(os.path.abspath(fs.__file__)), wrap_lock],
+                       capture_output=True, text=True)
+report = {}
+for line in child.stdout.splitlines():
+    if line.startswith("REPORT "):
+        try:
+            report = json.loads(line[len("REPORT "):])
+        except ValueError:
+            pass
+check("the probe ran and reported (not a silently passing test)",
+      "wrap_refused" in report and "leaked" in report, (child.returncode, child.stdout, child.stderr))
+check("no descriptor to the lock file is left behind: the open owned it to the last failure",
+      report.get("leaked") == [], (child.stdout, child.stderr))
 
 
 print("\nFAILED: %d" % len(failed) if failed else "\nall ok")

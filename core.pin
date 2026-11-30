@@ -1,3 +1,3 @@
-commit 6105a1e165838b702626f8795ab760326ff0d34d
-tree bf321e412c0daadf06513404bc66022afaaf0cf6
-subject filestore: try_lock has an opt-in strict mode: a broken file answers its own error
+commit 9b8ec94e052288116048efaa017dd48480cc5a08
+tree 4221ec34b59683882453ecbe823b0cf18dfd1bf3
+subject filestore: the mode-specific open is one open with an opener, not fdopen(os.open(...))
