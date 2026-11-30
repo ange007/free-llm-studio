@@ -1,24 +1,27 @@
 """Tier 2: the pilot's one write through the cut-over window, over HTTP - `POST /api/dash/add-task` on a cut-over project.
 
 The stage-1 window taught the runbook's one rule (2026-11-30, step 3 and step 9): the two `verdicts` maps of a cut-over window
-belong to the same verdure only when taken at the same temperature, and the only write the cut-over leaves to the panel is
-one proposal through the real HTTP door. This test drives that write through the real HTTP door itself, and takes the two
-maps at the temperature the runbook asks for, cold and dry, around the real cutover and rollback doors.
+belong to the same measure only when taken at the same temperature - `tests/test_cut_over_verdicts_taken_symmetrically_2026_11_30.py`
+carries that rule - and the only write the cut-over leaves to the panel is one proposal through the real HTTP door. This test drives
+that write through the door itself, around the real cutover and rollback doors of the runbook, and says what one store commit is made
+of and what it leaves alone.
 
 The fixture world mirrors the pilot project `components/vue-edit-form-inputs`: a component-shaped project (`package.json` with a
 `lint` script, `src/components/inputs/number/index.vue`, tasks with the pilot's own `check: npm run lint`), one git repository on
 `master`, its task store replayed level with the base (step 3), and a rig.conf of this test's own (the live host's `/etc/rig.conf`
 names this project by name too, and this fixture carries that name as well - the test's own conf is the only shield of the
-before-cutover state).
+before-cutover state). The two files the panel and the CLI read first (`BRIDGE_ENV`, `LITELLM_KEY_FILE`) point at a file of this
+test's own, so nothing a host keeps is opened, and the git environment a process may inherit (`GIT_DIR`, `GIT_WORK_TREE`,
+`GIT_INDEX_FILE`) is cleared before the fixture's first `git init`: every git the door, the CLI and the HTTP thread runs lands in
+this fixture and in no other tree.
 
 What it proves, over the real HTTP boundary of the panel's own write door:
-* the open tasks' verdicts, taken cold and dry on both sides of the cutover, are exactly equal - the cutover moved the base
-  head, not the check's inputs - and the window's write (the new proposal) changes neither the maps nor the check;
-* a `strict` `dry_run` `POST /api/dash/add-task` over HTTP writes nothing and answers the id the write would have used;
-* the real `POST /api/dash/add-task` on a cut-over project is ONE store commit of ONE new proposal (+1 on the Proposals
-  page, disk bytes == the store's, the base HEAD and index unmoved);
-* the rollback keeps the proposal (in the store) and puts the tasks back on the base branch (base mode back, history still
-  read from the store).
+* a `strict` `dry_run` `POST /api/dash/add-task` over HTTP writes nothing and answers the id the real write would have used;
+* the real `POST /api/dash/add-task` on a cut-over project is ONE store commit of ONE new proposal (a GET of the Proposals page
+  afterwards, with no cache cleared by hand - the write dropped its own - says +1), the base HEAD, its index and the checkout's
+  dirt as they were, and the copy on disk the store's own bytes;
+* the rollback keeps the proposal (in the store, and committed on the base branch from the store's blob) and puts the tasks back
+  on the base branch (base mode back, history still read from the store).
 
 The rigcore modules are imported inside the fixture and the tests, not at module level: the fixture's `review_server_live`
 purges and re-imports the package, and a module-level binding would hold a stale generation for the whole module.
@@ -36,6 +39,7 @@ import rigconf
 import test_panel_controls_api as controls
 from conftest import get_json, root_conftest
 
+
 PROJECT = "components/vue-edit-form-inputs"            # the pilot's project name; the fixture carries it on purpose, the conf is the shield
 BLUR = "vue-edit-form-inputs-11-blur-keeps-the-sign"
 PASTE = "vue-edit-form-inputs-12-paste-keeps-leading-zero"
@@ -44,21 +48,9 @@ NEW_REL = "docs/TASKS/proposed/%s.md" % NEW_ID
 TITLE = "Audit duplicate tasks while typing"
 
 
-class _NoRunner:
-    """The ServerKit boundary of `onbase`, recording every call a cold dry pass would make: it makes none."""
-
-    def __init__(self):
-        self.calls = []
-
-    def __call__(self, tool, args, timeout=1000):
-        self.calls.append((tool, dict(args)))
-        return None
-
-
 def _git(root, *args):
-    done = subprocess.run(["git", "-c", "safe.directory=*", "-C", str(root)] + list(args), capture_output=True, text=True, timeout=60)
-    assert done.returncode == 0, "git %s: %s" % (" ".join(args), done.stderr)
-    return done.stdout.strip()
+    """`controls._git` with its trailing newline stripped: this test compares git's words."""
+    return controls._git(root, *args).strip()
 
 
 def _write(path, text):
@@ -95,6 +87,7 @@ def _world(tmp_path):
     for args in (("init", "-q", "-b", "master"), ("config", "user.email", "t@example.com"), ("config", "user.name", "t"),
                  ("add", "-A"), ("commit", "-q", "-m", "the project's base")):
         _git(root, *args)
+    assert os.path.realpath(_git(root, "rev-parse", "--show-toplevel")) == os.path.realpath(str(root)), "the fixture's own repository is where git is - no GIT_DIR of the process survives"
     done = rp.replay(str(root))
     assert done["commits"] == 1 and not done["why"], done
     return root
@@ -104,18 +97,6 @@ def _open_texts(root):
     """Every open task of the fixture, by task id, at the text the base holds."""
     folder = root / "docs" / "TASKS"
     return {entry.name[:-3]: entry.read_text(encoding="utf-8") for entry in sorted(folder.glob("*.md"))}
-
-
-def _verdicts(root, texts, onbase):
-    """The dispatcher's own answer per open task, cold and dry: no runner is asked, no record is kept, `mark` is the check's
-    class for a bare suite (`regression`) - the temperature the runbook asks both sides of the window to be taken at."""
-    out = {}
-    for task in sorted(texts):
-        cache = {}
-        code, _why, mark = onbase.dispatch_verdict(PROJECT, str(root), texts[task], cache, False)
-        out["%s/%s" % (PROJECT, task)] = ["eligible" if not code else "other", code, mark]
-        assert cache == {}, "a cold dry pass keeps no record of its own"
-    return out
 
 
 def _task_form(**more):
@@ -129,8 +110,8 @@ def _task_form(**more):
     return body
 
 
-def _proposed(rs, base_url):
-    rs._CACHE.clear()                                      # a page read is a page read: no stale cache between the reads of the window
+def _proposed(base_url):
+    """A GET of the Proposals page as a reader sees it: no cache clearing by hand, the write's own cache drop did that."""
     return get_json(base_url, "/api/dash/proposed")[1]
 
 
@@ -168,7 +149,25 @@ def _load_cli():
 
 
 @pytest.fixture
-def pilot(review_server_live, tmp_path, monkeypatch):
+def shim(tmp_path, monkeypatch):
+    """The two files the panel and the CLI read first, and the git env a process may inherit: a fixture path and none of it.
+
+    `BRIDGE_ENV` and `LITELLM_KEY_FILE` default to the host's own stack (a host's telegram bridge and the gateway's key file); pointed at a
+    file of this test's own, a page or a door answers from the fixture and reads no key. The repository-local git env is cleared before the
+    fixture's first `git init`: a `GIT_DIR` or `GIT_INDEX_FILE` in the process would send every git - the fixture's, the CLI door's and
+    the HTTP thread's, all in this process or a child of it - to a tree the test does not own.
+    """
+    env_file = tmp_path / "bridge.env"
+    env_file.write_text("TG_ALLOWED_CHATS=\n", encoding="utf-8")
+    monkeypatch.setenv("BRIDGE_ENV", str(env_file))
+    monkeypatch.setenv("LITELLM_KEY_FILE", str(env_file))
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        monkeypatch.delenv(key, raising=False)
+    return env_file
+
+
+@pytest.fixture
+def pilot(shim, review_server_live, tmp_path, monkeypatch):
     """The cut-over window on the add-task door: the panel live on a loopback port, the fixture project, the real CLI door."""
     base_url, token, rs, _fixtures = review_server_live
     (tmp_path / "run-snapshots").mkdir(exist_ok=True)
@@ -187,60 +186,37 @@ def pilot(review_server_live, tmp_path, monkeypatch):
     return base_url, token, rs, root, cli, conf
 
 
-def test_the_open_tasks_verdicts_are_taken_symmetrically_across_the_window(pilot):
-    _url, _token, _rs, root, cli, conf = pilot
-    tf, ts, rp, onbase = _mods()
-    texts = _open_texts(root)
-    assert sorted(texts) == sorted((BLUR, PASTE)), texts
-    sk = _NoRunner()
-    onbase._serverkit.sk_call = sk
-    base_before = _git(root, "rev-parse", "HEAD")
-    before = _verdicts(root, texts, onbase)
-    assert sk.calls == [], "a cold dry pass asks no runner"
-    assert cli.main(["cutover", str(root)]) == 0
-    base_after = _git(root, "rev-parse", "HEAD")
-    after = _verdicts(root, texts, onbase)
-    assert sk.calls == [], "the after side of the window is asked no runner either"
-    assert base_before != base_after, "the cutover's own commit must move the base head"
-    assert before == after, (before, after)
-    assert all(entry == ["eligible", "", "regression"] for entry in before.values()), before
-    for task, text in texts.items():
-        assert ts.store_read(str(root), "docs/TASKS/%s.md" % task)[1] == text, "the copy on disk is what the base held"
-        assert (root / "docs" / "TASKS" / ("%s.md" % task)).read_text(encoding="utf-8") == text, "the store holds the base's bytes"
-    assert tf.place_rev(str(root), "master") == tf.TASKS_REF and tf.history_rev(str(root)) == tf.TASKS_REF
-
-
 def test_a_strict_dry_run_over_http_writes_nothing(pilot):
     _url, token, rs, root, cli, conf = pilot
-    tf, ts, rp, onbase = _mods()
+    tf, ts, _rp, _onbase = _mods()
     assert cli.main(["cutover", str(root)]) == 0
-    answer = _proposed(rs, _url)
+    answer = _proposed(_url)
     assert answer["total"] == 0, answer
     before_tip, before_log = ts.tip(str(root)), ts.store_log(str(root))
     state = _base_state(root)
 
     status, body = controls._post(_url, "/api/dash/add-task", _task_form(dry_run=True), token)
     assert status == 200 and body["ok"] and body["dry_run"] is True, body
-    assert body["id"] == NEW_ID, body
+    assert body["id"] == NEW_ID, "the dry run answers the id the real write would use, not a hint"
     assert body["path"] == NEW_REL and body["findings"] == [], body
     assert ts.tip(str(root)) == before_tip and len(ts.store_log(str(root))) == len(before_log), "a dry run wrote no store commit"
     assert not (root / NEW_REL).exists(), "a dry run wrote no task file"
-    assert _proposed(rs, _url) == answer, "a dry run changed nothing the Proposals page reads"
+    assert _proposed(_url) == answer, "a dry run changed nothing the Proposals page reads"
     assert _base_state(root) == state, "a dry run changed nothing in the canonical tree"
 
 
 def test_the_add_task_post_over_http_is_one_store_commit_and_the_base_does_not_move(pilot):
     _url, token, rs, root, cli, conf = pilot
-    tf, ts, rp, onbase = _mods()
+    _tf, ts, _rp, _onbase = _mods()
     assert cli.main(["cutover", str(root)]) == 0
-    before_tip = ts.tip(str(root))
-    before_log = ts.store_log(str(root))
+    before_tip, before_log = ts.tip(str(root)), ts.store_log(str(root))
     state = _base_state(root)
-    proposed_before = _proposed(rs, _url)["total"]
+    proposed_before = _proposed(_url)["total"]
 
     status, body = controls._post(_url, "/api/dash/add-task", _task_form(), token)
     assert status == 200 and body["ok"], body
-    assert body["id"] == NEW_ID and body["path"] == NEW_REL and body["findings"] == [], body
+    assert body["id"] == NEW_ID, "the id a strict run answers is the one the real write takes, as its dry run said"
+    assert body["path"] == NEW_REL and body["findings"] == [], body
     tip = ts.tip(str(root))
     assert tip != before_tip, "the proposal committed into the store"
     assert len(ts.store_log(str(root))) == len(before_log) + 1, ts.store_log(str(root))
@@ -258,30 +234,30 @@ def test_the_add_task_post_over_http_is_one_store_commit_and_the_base_does_not_m
     assert _git(root, "status", "--porcelain") == state[2], "the canonical tree did not move"
 
     laid = ts.sync(str(root))
-    assert laid["written"] == [], laid
-    assert laid["restored"] == [] and laid["outside"] == [] and laid["extra"] == [], laid
-    answer = _proposed(rs, _url)
-    assert answer["total"] == proposed_before + 1, answer
+    assert laid["written"] == [] and laid["restored"] == [] and laid["outside"] == [] and laid["extra"] == [], laid
+    answer = _proposed(_url)
+    assert answer["total"] == proposed_before + 1, "a page read after the write, with no cache cleared by hand: the write dropped it"
     found = {row["id"]: row for entry in answer["projects"] for row in entry["tasks"]}
-    assert NEW_ID in found, answer
-    assert found[NEW_ID]["title"] == TITLE, found[NEW_ID]
+    assert NEW_ID in found and found[NEW_ID]["title"] == TITLE, found
 
 
 def test_the_rollback_keeps_the_new_proposal_and_the_tasks_go_back_on_the_branch(pilot):
     _url, token, rs, root, cli, conf = pilot
-    tf, ts, rp, onbase = _mods()
+    tf, ts, _rp, _onbase = _mods()
     assert cli.main(["cutover", str(root)]) == 0
     before_tip = ts.tip(str(root))
     status, body = controls._post(_url, "/api/dash/add-task", _task_form(), token)
     assert status == 200 and body["ok"], body
     tip = ts.tip(str(root))
     assert tip != before_tip, "the proposal is in the store before the window closes"
+    blob, text = ts.store_read(str(root), NEW_REL)
 
     head = _git(root, "rev-parse", "HEAD")
     assert cli.main(["rollback", str(root)]) == 0
     assert _git(root, "rev-parse", "HEAD") != head, "the rollback put the tasks back on the base branch"
     assert _git(root, "log", "-1", "--format=%s") == "tasks back on the branch", "the rollback's own commit"
 
+    assert _git(root, "rev-parse", "HEAD:%s" % NEW_REL) == blob, "the committed proposal is the store's blob, not a rewrite of it"
     assert ts.tip(str(root)) == tip, "the rollback does not touch the store: the proposal keeps its history"
     assert not tf.cut_over(str(root)), "base mode is back"
     assert tf.place_rev(str(root), "master") == "master"
@@ -290,10 +266,9 @@ def test_the_rollback_keeps_the_new_proposal_and_the_tasks_go_back_on_the_branch
     tracked = sorted(_git(root, "ls-files", "docs/TASKS").split())
     assert tracked == sorted(["docs/TASKS/%s.md" % task for task in _open_texts(root)] + [NEW_REL, "docs/TASKS/proposed/.gitkeep"]), tracked
     assert (root / NEW_REL).is_file(), "the proposal comes back on the branch too, as the store's copy"
-    blob, text = ts.store_read(str(root), NEW_REL)
     assert (root / NEW_REL).read_text(encoding="utf-8") == text, "the rollback writes the store's tip, not an older copy"
     assert "/docs/TASKS/" not in (root / ".gitignore").read_text(encoding="utf-8"), "the ignore line is taken back off"
     assert rigconf.get("RIG_TASKS_STORE_PROJECTS") in ("", str(root)), rigconf.get("RIG_TASKS_STORE_PROJECTS")
     assert str(PROJECT) in rigconf.get("RIG_TASKS_HISTORY_PROJECTS") or str(root) in rigconf.get("RIG_TASKS_HISTORY_PROJECTS"), rigconf.get(
         "RIG_TASKS_HISTORY_PROJECTS")
-    assert _proposed(rs, _url)["total"] == 1, "the rollback keeps the proposal readable: the same task it filed"
+    assert _proposed(_url)["total"] == 1, "the rollback keeps the proposal readable: the same task it filed"
