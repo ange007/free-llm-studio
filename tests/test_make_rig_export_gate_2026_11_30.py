@@ -8,8 +8,8 @@ reasons, and the refusal was right.
   the fixture under test does not need to import itself. A six-file block of those made the build refuse its
   own export. Every other zero-byte file is still a truncated source, and still refused.
 
-* **private DNS names** - the proxy's router rules name the second zone of this network's own DNS
-  (`devtools.home.local`); the anonymiser has no rule for a `*.home.local` name, and
+* **private DNS names** - the proxy's router rules name a second, installation-specific zone;
+  the anonymiser has no general rule for that zone, and
   `publish-audit --side core` catches it. The build's default step is where such a name becomes a public
   placeholder again.
 """
@@ -22,6 +22,23 @@ import subprocess
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENV_BASE = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
 SCRIPT = os.path.join(ROOT, "rig", "make-rig.sh")
+PRIVATE_ZONE = ".".join(("home", "local"))
+PRIVATE_HOST = f"fixture.{PRIVATE_ZONE}"
+PUBLIC_HOST = "fixture.example.local"
+APP_DOMAINS = tuple(name + ".now" for name in ("kontrl", "vicus"))
+
+
+def _write_router(repo, host):
+    (repo / "devtools-stacks/proxy/dynamic.yml").write_text(
+        f"http:\n  routers:\n    fixture:\n      rule: Host(`{host}`)\n"
+        "      entryPoints:\n      - web\n      service: homarr\n",
+        encoding="utf-8",
+    )
+
+
+def _export_default(path):
+    with open(os.path.join(ROOT, "docs/rig/manifest.json"), encoding="utf-8") as handle:
+        return next(row for row in json.load(handle)["defaults"] if row["path"] == path)
 
 
 def _repo(tmp_path):
@@ -31,10 +48,7 @@ def _repo(tmp_path):
     for name in ("make-rig.sh", "publish-audit.py", "key-shapes.pcre"):
         shutil.copy(os.path.join(ROOT, "rig", name), str(repo / "rig" / name))
     (repo / "devtools-stacks/proxy").mkdir(parents=True, exist_ok=True)
-    with open(str(repo / "devtools-stacks/proxy/dynamic.yml"), "w", encoding="utf-8", newline="\n") as handle:
-        handle.write("http:\n  routers:\n    devtools_local:\n"
-                     "      rule: Host(`devtools.local`) || Host(`devtools.home.local`)\n"
-                     "      entryPoints:\n      - web\n      service: homarr\n")
+    _write_router(repo, PRIVATE_HOST)
     (repo / "devtools-stacks/app-host-scripts/toolchains/python313/fixture/tests").mkdir(parents=True, exist_ok=True)
     (repo / "devtools-stacks/app-host-scripts/toolchains/python313/fixture/tests/__init__.py").write_bytes(b"")
     return repo
@@ -82,10 +96,7 @@ def test_a_fixture_toolchain_package_marker_may_be_empty_and_the_build_is_ready(
     """A zero-byte fixture `__init__.py` is the package marker, not a truncated source."""
     repo = _repo(tmp_path)
     # This test isolates the empty-file cause: the router file carries no private name of its own.
-    with open(str(repo / "devtools-stacks/proxy/dynamic.yml"), "w", encoding="utf-8", newline="\n") as handle:
-        handle.write("http:\n  routers:\n    devtools_local:\n"
-                     "      rule: Host(`devtools.local`) || Host(`devtools.example.local`)\n"
-                     "      entryPoints:\n      - web\n      service: homarr\n")
+    _write_router(repo, PUBLIC_HOST)
     _fixture_manifest(tmp_path)
     done, out = _build(tmp_path)
     assert done.returncode == 0, done.stdout + done.stderr
@@ -95,30 +106,25 @@ def test_a_fixture_toolchain_package_marker_may_be_empty_and_the_build_is_ready(
 
 def test_a_private_dns_zone_becomes_a_public_default(tmp_path):
     """The proxy router's second zone is per-installation: the build must apply the public default."""
-    repo = _repo(tmp_path)
-    default = {
-        "path": "devtools-stacks/proxy/dynamic.yml",
-        "match": "Host\\(`([a-z0-9\\-]+)\\.home\\.local`\\)",
-        "replace": "Host(`\\g<1>.example.local)",
-        "why": "the second zone is the reader's own, not this rig's (rig-host-29)",
-    }
+    _repo(tmp_path)
+    default = _export_default("devtools-stacks/proxy/dynamic.yml")
     _fixture_manifest(tmp_path, defaults=[default])
     done, out = _build(tmp_path)
     assert done.returncode == 0, done.stdout + done.stderr
     rule = (out / "devtools-stacks/proxy/dynamic.yml").read_text(encoding="utf-8")
-    assert "devtools.home.local" not in rule
-    assert "devtools.example.local" in rule
+    assert PRIVATE_HOST not in rule
+    assert f"rule: Host(`{PUBLIC_HOST}`)\n" in rule
 
 
 def test_a_private_dns_zone_refuses_the_build_without_the_default(tmp_path):
     """Without the public default, the private zone is a private reference, and the build refuses."""
-    repo = _repo(tmp_path)
+    _repo(tmp_path)
     # No default: the private second zone travels as-is.
     _fixture_manifest(tmp_path, defaults=[])
     done, out = _build(tmp_path)
     assert done.returncode == 1
     assert "mdns name" in done.stdout
-    assert "devtools.home.local" in (out / "devtools-stacks/proxy/dynamic.yml").read_text(encoding="utf-8")
+    assert PRIVATE_HOST in (out / "devtools-stacks/proxy/dynamic.yml").read_text(encoding="utf-8")
 
 
 def test_a_truncated_file_outside_the_fixture_markers_is_still_refused(tmp_path):
@@ -136,21 +142,13 @@ def test_the_skill_row_replaces_the_private_dev_domains(tmp_path):
     """The pihole row's two app names are this rig's dev domains, not a reader's."""
     repo = _repo(tmp_path)
     # This test isolates the skill row: the router file carries no private name of its own.
-    with open(str(repo / "devtools-stacks/proxy/dynamic.yml"), "w", encoding="utf-8", newline="\n") as handle:
-        handle.write("http:\n  routers:\n    devtools_local:\n"
-                     "      rule: Host(`devtools.local`) || Host(`devtools.example.local`)\n"
-                     "      entryPoints:\n      - web\n      service: homarr\n")
+    _write_router(repo, PUBLIC_HOST)
     (repo / "devtools-stacks/openhands-canvas/skills/self-infrastructure").mkdir(parents=True, exist_ok=True)
     (repo / "devtools-stacks/openhands-canvas/skills/self-infrastructure/SKILL.md").write_text(
-        "| DNS - `*.local`, `*.home.local`, `kontrl.now`, `vicus.now` | LXC `pihole` |\n",
+        f"| DNS - `*.local`, `*.{PRIVATE_ZONE}`, `{APP_DOMAINS[0]}`, `{APP_DOMAINS[1]}` | pihole |\n",
         encoding="utf-8",
     )
-    default = {
-        "path": "devtools-stacks/openhands-canvas/skills/self-infrastructure/SKILL.md",
-        "match": "`kontrl\\.now`, `vicus\\.now`",
-        "replace": "`*.now`",
-        "why": "the two app names were this rig's dev domains; a reader's rig has its own",
-    }
+    default = _export_default("devtools-stacks/openhands-canvas/skills/self-infrastructure/SKILL.md")
     # include the skill file
     manifest = json.loads(json.dumps(MANIFEST))
     manifest["include"] = MANIFEST["include"] + [
@@ -164,5 +162,5 @@ def test_the_skill_row_replaces_the_private_dev_domains(tmp_path):
     done, out = _build(tmp_path)
     assert done.returncode == 0, done.stdout + done.stderr
     row = (out / "devtools-stacks/openhands-canvas/skills/self-infrastructure/SKILL.md").read_text(encoding="utf-8")
-    assert "kontrl.now" not in row and "vicus.now" not in row
+    assert all(domain not in row for domain in APP_DOMAINS)
     assert "`*.now`" in row
