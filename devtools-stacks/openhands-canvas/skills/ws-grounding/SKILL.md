@@ -99,7 +99,7 @@ line of failure is more useful than a closed one in an unknown state.
 
 **In a project cut over to the task store you do not move the file at all.** The rig closes a task: your
 merge lands the work, and the close - the move into `done/` and its `## Outcome` section - is the rig's
-own commit in `refs/rig/tasks`, made when the merge is done (`rigcore.common.taskstore.close`). Report
+own commit in `refs/rig/tasks`, made when the merge is done (`rigcore.common.taskstore.close_task`). Report
 through your outcome tool and file anything new with `task_propose` (the `task-writing` skill); a file you
 move by hand is a write to a copy only the store writes, and the store's next sync puts the rig's version
 back.

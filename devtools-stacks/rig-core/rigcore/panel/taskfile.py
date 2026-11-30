@@ -79,7 +79,7 @@ def add_note(text, note, date, reopen=False):
     return text.rstrip("\n") + section, ""
 
 
-def edit(root, project, how, task, scratch_base, date="", **args):
+def edit(root, how, task, scratch_base, date="", **args):
     """Change `docs/TASKS/<task>.md` under `root` and commit it. `how`: `assume` (`index`, `text`), `whole`, `clear` (writes `cleared_on:` with `date`: the owner's lever for a park or the
     per-day cap, used once - `editsig.cleared_used`), `note` (`text`, `reopen`). Returns `(sha, "")` or `("", why)`; nothing is written when the edit is refused."""
     rel = "docs/TASKS/%s.md" % task
@@ -112,7 +112,7 @@ def edit(root, project, how, task, scratch_base, date="", **args):
     if new is None:
         return "", why
     if store:                                                # the store is the one writer for a cut-over project (design C1/W1)
-        return _taskstore.commit_copy(root, {rel: (blob or _taskstore.NEW, new)}, message, project=project)
+        return _taskstore.commit_copy(root, {rel: (blob or _taskstore.NEW, new)}, message)
     return _split.commit_files(root, scratch_base, "owner-%s-%s" % (how, task), {rel: new}, message)
 
 
@@ -120,7 +120,7 @@ def resplit(root, project, task, complete, scratch_base, date=""):
     """The owner asks for the split again: the person-mark goes (when there is one), then `rigcore.split.run_split`
     plans it afresh, forced. Returns run_split's answer (`status`, `why`, `stages`). A stage is split only when its ladder ended (its rooms
     burned), so its split is that ladder's next rung (`ended`): a one-stage plan becomes its next brief, not the burned one again."""
-    mark, _why = edit(root, project, "unmark", task, scratch_base, date)
+    mark, _why = edit(root, "unmark", task, scratch_base, date)
     out = _split.run_split(root, project, task, complete, scratch_base, write=True, force=True, role="panel", date=date,
                            ended=_ladder.is_stage(task))
     out["cleared"] = bool(mark)

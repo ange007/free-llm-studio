@@ -458,7 +458,7 @@ def task_owner_action(data):
     if action == "split":
         job = task_split_start(project, task)
         return {"ok": True, "pending": job["id"]}, 200
-    sha, why = _legacy_panel._rigcore_taskfile.edit(os.path.join(_legacy_panel.PROJECTS_ROOT, project), project, action, task, _legacy_panel.PROJECTS_ROOT,
+    sha, why = _legacy_panel._rigcore_taskfile.edit(os.path.join(_legacy_panel.PROJECTS_ROOT, project), action, task, _legacy_panel.PROJECTS_ROOT,
                                       time.strftime("%Y-%m-%d", time.gmtime()), index=data.get("index"),
                                       text=data.get("text"), reopen=bool(data.get("reopen")))
     _legacy_panel._CACHE.pop("dash_tasks", None)

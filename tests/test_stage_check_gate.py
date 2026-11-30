@@ -641,7 +641,7 @@ def _retired(m, restore_ok):
     m.room_tree_retired = lambda c, r=None: "room retired: its own tree is gone" if flag["gone"] else ""
     m.task_home = lambda c, r=None: "/workspace/.worktrees/%s/pie-js" % c
 
-    def restore(home, projects, branch):
+    def restore(home, projects, branch, task=""):
         flag["restores"] += 1
         if restore_ok:
             flag["gone"] = False

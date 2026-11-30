@@ -1000,7 +1000,9 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   hook dispatcher's fail-closed rule and `shared-checkout-write-watch` ask the same question; a project on its branch keeps the carve-out it
   always had).
   A room's tree is seeded from the store at branch time (`git.seed_task_tree_script`), the panel's form editor writes the store with the blob it
-  read (`taskedit`, 409 `stale` on a form that moved meanwhile), and a merged task is closed in the store (`merge/finish`, `merge/conflicts`,
+  read (`taskedit`, 409 `stale` on a form that moved meanwhile), a task the owner files is ONE store commit of its new
+  `proposed/<id>.md` (`taskwrite.add_task_write`: measured before 2026-11-30 on CT 109, that door still took the branch path and its
+  `git add` refused the project's own ignored `docs/TASKS`, HTTP 500), and a merged task is closed in the store (`merge/finish`, `merge/conflicts`,
   `taskclose`) instead of being moved out of the branch. Runbook: `docs/rig/taskstore-cutover-runbook.md`; the panel's dry pass
   (`dispatch.mode` = `dry`) and the pause (`rig/rig-layout quiesce --apply`) are the operator's, and `cutover` says so. Exit codes: 0 done, 1 data or half done, 2 declined with nothing written.
 

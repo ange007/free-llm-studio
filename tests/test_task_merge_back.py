@@ -94,13 +94,13 @@ def _merge(tmp_path, scratch, cid, close_spy=None):
     row["task"] = "demo-1"
     module.save_goal(cid, row)
     store = sys.modules["rigcore.common.taskstore"]              # the module object the merge's own `_taskstore` is
-    real = store.close
+    real = store.close_task                                        # the one store close of a merged task (C5/W3)
     if close_spy is not None:
-        store.close = lambda *a, **kw: close_spy.append((a, kw)) or real(*a, **kw)
+        store.close_task = lambda *a, **kw: close_spy.append((a, kw)) or real(*a, **kw)
     try:
         results = module.git_finish_branch(cid, [scratch["project"]], scratch["branch"], "demo fix")
     finally:
-        store.close = real
+        store.close_task = real
     return module, results
 
 

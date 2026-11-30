@@ -164,7 +164,7 @@ def _behind_the_branch(root, base):
 
 
 def _project_name(root):
-    """The name the store-projects setting lists a project by: its path under this host's projects root (`components/vue-edit-form-inputs`),
+    """The name the store-projects setting lists a project by: the project's path under this host's projects root (`<area>/<project>`),
     else its own path. `taskfile.cut_over` matches either spelling."""
     import rigcore.common.config as _config
     here = os.path.normpath(str(root)).replace(os.sep, "/").rstrip("/")
@@ -263,9 +263,13 @@ def cmd_cutover(root, args):
     if plans and "docs/plans/PLAN-*" not in lines:
         ignore_add.append("docs/plans/PLAN-*")          # a plan the branch tracked stays on disk after `rm --cached`: ignoring it keeps the tree clean
     if ignore_add:
+        import rigcore.common.filestore as _fs          # the one door a file of the rig is written through
         try:
-            with open(ignore_path, "a", encoding="utf-8") as handle:
-                handle.write("".join(line + "\n" for line in ignore_add))
+            whole = open(ignore_path, "rb").read() if os.path.isfile(ignore_path) else b""
+            if whole and not whole.endswith(b"\n"):
+                whole += b"\n"
+            whole += "".join(line + "\n" for line in ignore_add).encode("utf-8")
+            _fs.atomic_write(ignore_path, whole)
         except OSError as error:
             say("refused: .gitignore of %s is not writable (%s)" % (root, error))
             return 1
@@ -347,8 +351,7 @@ def cmd_rollback(root, args):
     keep = [line for line in lines if line.strip() != IGNORE_LINE]
     if len(keep) != len(lines):
         try:
-            with open(ignore_path, "w", encoding="utf-8") as handle:
-                handle.write("".join(line + "\n" for line in keep))
+            _fs.atomic_write(ignore_path, "".join(line + "\n" for line in keep).encode("utf-8"))
         except OSError as error:
             say("refused: .gitignore of %s is not writable (%s)" % (root, error))
             return 2

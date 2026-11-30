@@ -14,6 +14,7 @@ import pytest
 import rigcore.common.taskreplay as rp
 import rigcore.common.taskstore as ts
 from rigcore.panel import taskedit
+from rigcore.panel import taskwrite
 
 TASK = "demo-7-widget"
 DRAFT = ("---\nid: %s\nproject: demo\nseverity: minor\nacceptance: \"the widget counts every item twice\"\n"
@@ -160,3 +161,60 @@ def test_a_project_on_its_branch_carries_no_blob_and_commits_on_the_branch(tmp_p
     assert _git(root, "rev-parse", "HEAD") != head, "the old path: a commit on the working branch"
     assert _git(root, "log", "-1", "--format=%an|%s") == "owner|task: %s edited by the owner" % TASK
     assert not ts.tip(str(root)), "and no store is made or written"
+
+READY = {"check": "pytest tests/test_widget.py", "new_files": "tests/test_widget.py",
+         "files": "tests/test_widget.py", "evidence": ["src/widget.py:1"]}      # what the readiness check asks of a task one room carries out alone
+
+
+def _names(folder):
+    return sorted(entry.name for entry in folder.iterdir())
+
+
+def _file(world, **more):
+    """The add-task door (`POST /api/dash/add-task`): a task the owner files, through the one readiness check."""
+    data = {"project": "demo", "title": "Count the items twice more", "goal": "Make `count` count twice, and prove it.",
+            "acceptance": "the widget counts every item twice", "severity": "minor", "strict": True}
+    data.update(more)
+    return taskwrite.add_task_write(data)
+
+
+def test_a_new_task_of_a_cut_over_project_is_one_store_commit_and_the_base_does_not_move(world):
+    """Design C1/W2, the add-task door in a cut-over project (2026-11-30, the owner's release blocker): the proposal is ONE
+    commit on `refs/rig/tasks` and the canonical index is never touched. Measured before the fix: the door wrote the file and
+    committed it in the base tree - the bookkeeping the project had just been cut over from, back in the branch it left."""
+    root = str(world)
+    head, dirt = _git(world, "rev-parse", "HEAD"), _git(world, "status", "--porcelain")
+    before, log = ts.tip(root), ts.store_log(root)
+    proposed = _names(world / "docs" / "TASKS" / "proposed")
+
+    payload, status = _file(world, fields=READY)
+    assert status == 200 and payload["ok"], payload
+    rel = payload["path"]
+    assert rel == "docs/TASKS/proposed/%s.md" % payload["id"], payload
+    assert payload["id"].startswith("demo-8-"), payload                     # the project's own numbering, read off its files
+
+    assert len(ts.store_log(root)) == len(log) + 1, ts.store_log(root)      # +1: one store commit, the proposal
+    assert ts.tip(root) != before and rel in ts.paths(root, "", ts.tip(root)), "the new file is the store's own"
+    assert _git(world, "rev-parse", "HEAD") == head, "the base branch did not move"
+    assert _git(world, "status", "--porcelain") == dirt, "the index and the tree are as they were"
+    assert set(_names(world / "docs" / "TASKS" / "proposed")) - set(proposed) == {payload["id"] + ".md"}, "+1 proposal"
+    assert ts.store_read(root, rel)[1] == (world / rel).read_text(encoding="utf-8"), "the copy on disk is the store's"
+
+
+def test_a_dry_run_of_a_new_task_in_a_cut_over_project_writes_nothing(world):
+    root = str(world)
+    before, log = ts.tip(root), ts.store_log(root)
+    payload, status = _file(world, fields=READY, dry_run=True)
+    assert status == 200 and payload["ok"] and payload["dry_run"] is True, payload
+    assert not payload.get("commit"), "a dry run answers what would be written, and writes nothing"
+    assert ts.tip(root) == before and ts.store_log(root) == log, "no store commit"
+    assert not [name for name in _names(world / "docs" / "TASKS" / "proposed") if name.startswith("demo-8-")]
+
+
+def test_a_not_ready_task_is_refused_and_nothing_is_written(world):
+    root = str(world)
+    before, log = ts.tip(root), ts.store_log(root)
+    payload, status = _file(world)                     # no check, no evidence: the queue would refuse it, and `strict` says so
+    assert payload["ok"] is False and payload["code"] == "not_ready", payload
+    assert ts.tip(root) == before and ts.store_log(root) == log, "a refused add writes nothing"
+    assert not [name for name in _names(world / "docs" / "TASKS" / "proposed") if name.startswith("demo-8-")]

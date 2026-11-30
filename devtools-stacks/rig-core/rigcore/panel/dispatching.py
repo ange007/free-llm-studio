@@ -54,7 +54,7 @@ def clear_task(project, task, label):
     when nothing was written. The write of "start anyway" (`rungates.run_now`) and "from a clean base" (`dispatch_task`), the same as the card's "clear"."""
     if _legacy_panel._rigcore_taskfile is None:
         return "", "rigcore.panel.taskfile is not installed on this host"
-    sha, said = _legacy_panel._rigcore_taskfile.edit(os.path.join(_legacy_panel.PROJECTS_ROOT, project), project, "clear", task, _legacy_panel.PROJECTS_ROOT,
+    sha, said = _legacy_panel._rigcore_taskfile.edit(os.path.join(_legacy_panel.PROJECTS_ROOT, project), "clear", task, _legacy_panel.PROJECTS_ROOT,
                                                      time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()))
     _taskclose.clear_audit_mark("", task)
     _legacy_panel.note_action(label, "%s/%s" % (project, task), "cleared_on written %s" % sha[:8] if sha else said)

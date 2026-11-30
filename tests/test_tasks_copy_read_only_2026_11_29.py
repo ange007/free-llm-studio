@@ -11,11 +11,13 @@ question. A project whose branch still tracks `docs/TASKS/` has no such line and
 
 Real git repositories and the hook files loaded from disk, never copied. Tier 1, no host.
 """
+import ast
 import importlib.util
 import io
 import itertools
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -108,11 +110,26 @@ def _judge(world, hook, kind, place):
 # ----------------------------------------------------------------------------------------------------- 1. the fact itself
 
 
+def _watch_source():
+    """The watcher's own text: it runs on the host, where `canvasroots` (inside the canvas stack) is not importable."""
+    with io.open(WATCH_PATH, encoding="utf-8") as handle:
+        return handle.read()
+
+
 def test_the_one_line_in_the_projects_gitignore_is_the_fact_every_tool_reads():
     assert canvasroots.TASKS_IGNORE_LINES == ("/docs/TASKS/", "/docs/TASKS", "docs/TASKS/")
     assert canvasroots.tasks_copy_closed("") is False and canvasroots.tasks_copy_closed(None) is False
     assert canvasroots.tasks_copy_closed("/srv/projects/demo/src/x.py") is False, "not a task path at all"
     assert canvasroots.tasks_copy_closed("/srv/projects/demo/docs/TASKS/open-1.md") is False, "no .gitignore anywhere"
+
+    # the watcher runs on the host, where canvasroots is not importable, so it holds its own copy of the tuple: two
+    # tools that disagreed about what "cut over" means would leave a hole exactly where the room writes. Held equal
+    # here, because nothing else can see both files at once.
+    watch = _watch_source()
+    assert watch is not None, "the watcher exists"
+    held = re.search(r"^TASKS_IGNORE_LINES = (\([^)]*\))", watch, re.M)
+    assert held, "the watcher names the tuple it reads"
+    assert ast.literal_eval(held.group(1)) == canvasroots.TASKS_IGNORE_LINES, "the same fact in both tools"
 
 
 @pytest.mark.parametrize("line", ["/docs/TASKS/", "/docs/TASKS", "docs/TASKS/"])
@@ -215,7 +232,7 @@ def _watch(tmp_path, root):
 def test_the_watcher_reads_the_same_line_and_sees_the_stores_own_copy(tmp_path):
     root = tmp_path / "ws"
     cut = _repo(root, "demo", cut_over=True)
-    branch = _repo(root, "vicus", cut_over=False)
+    branch = _repo(root, "plain", cut_over=False)
     watch, _told = _watch(tmp_path, root)
 
     assert watch.tasks_copy_closed(str(cut)) is True

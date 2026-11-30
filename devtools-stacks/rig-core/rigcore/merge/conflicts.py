@@ -671,13 +671,13 @@ def apply_conflict_patch(cid, project, branch, entry, title):
     if crlf_note:
         detail = "%s (%s)" % (detail, crlf_note)
     if store and task_slug:                             # C5: merge and close are two ref updates; the store's is this one
-        close_sha, close_why = _taskstore.close(canon, project, task_slug, branch=branch, merge_sha=final_sha, cid=cid,
+        close_sha, close_why = _taskstore.close_task(canon, project, task_slug, branch=branch, merge_sha=final_sha, cid=cid,
                                                 outcome=outcome_fields, base=base_name)
         if not close_sha:
             _common.log("merge:", "%s: the task %s merged, but its store close did not go: %s "
                         "(the state model reads it as merged; the sweep closes it)" % (project, task_slug, close_why[:160]))
         else:
-            _common.log("merge:", "%s: задачу %s закрито в store (%s)" % (project, task_slug, close_sha[:12]))
+            _common.log("merge:", "%s: task %s closed in the store (%s)" % (project, task_slug, close_sha[:12]))
     # The patch has landed: nothing from here on may turn that into a failure the caller would retry.
     def _save_record():
         done_row = _records.recall_goal(cid) or {}

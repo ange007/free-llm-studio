@@ -770,14 +770,14 @@ def _land_squash(cid, project, root, canon, branch, base_name, here, title, why,
         out = {"code": _code.MERGED, "detail": detail, "sha": final_sha, "branch_head": got["head"], "base": old_target,
                "autogen": got["autogen"]}
         if store and task_slug:                             # C5: merge and close are two ref updates; the store's is this one
-            close_sha, close_why = _taskstore.close(canon, project, task_slug, branch=branch, merge_sha=final_sha, cid=cid,
+            close_sha, close_why = _taskstore.close_task(canon, project, task_slug, branch=branch, merge_sha=final_sha, cid=cid,
                                                     outcome=outcome_fields, base=base_name)
             if not close_sha:
                 _common.log("merge:", "%s: the task %s merged, but its store close did not go: %s "
                             "(the state model reads it as merged; the sweep closes it)" % (project, task_slug, close_why[:160]))
             else:
                 out["closed"] = close_sha[:12]
-                _common.log("merge:", "%s: задачу %s закрито в store (%s)" % (project, task_slug, close_sha[:12]))
+                _common.log("merge:", "%s: task %s closed in the store (%s)" % (project, task_slug, close_sha[:12]))
         return out
     return {"code": _code.NOT_MERGED,
             "detail": "%s рухалась під час злиття %d рази поспіль (тепер %s) - натисни «злити» ще раз" % (base_name, MERGE_ATTEMPTS, str(moved_to)[:12])}

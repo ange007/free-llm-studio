@@ -16,7 +16,7 @@ plumbing `host-scripts/overseer_drafts.py` already uses). There is no scratch wo
         what protects content: when the tip moved for ANOTHER path the commit is simply made again on the new tip.
     update(root, fn, message, ...) -> (sha, why)        `fn(view)` reads the store and returns {rel: text}; re-read and recomputed when a
         path it read changed meanwhile (3 tries). The blob each path was read at becomes its expected blob.
-    store_read / paths / tip / blobs_at, sync (the on-disk copy), seed_blob / merge_text / close (the three-way merge-back of step 6)
+    store_read / paths / tip / blobs_at, sync (the on-disk copy), seed_blob / merge_text / close_task (the three-way merge-back of step 6)
 
 Two forms, as in `common.taskdone`: the Python form above (a process that sees the tree) and the SCRIPT form (`commit_steps` and
 `parse_said`) for the bridge, which reaches projects only through the canvas shell. In the script form the contents go in FILES, never in
@@ -703,7 +703,7 @@ def _appended(text, section):
     return text + sep + section
 
 
-def close(root, project, task, branch="", merge_sha="", cid="", outcome=None, base="$BASE", author=None):
+def close_task(root, project, task, branch="", merge_sha="", cid="", outcome=None, base="$BASE", author=None):
     """C5's ONE store commit that closes a merged task: the room's own task file and plan merged back three-way, then the task moved to
     `done/` with its `## Outcome`, its open stages and the parents it completes. `(sha, "")`; `("", why)` when refused and nothing changed.
 
@@ -830,6 +830,6 @@ def store_log(root, limit=20):
     return _stdout_text(out).splitlines() if code == 0 else []
 
 
-__all__ = ["ANY", "CHUNK", "LOCK_STALE_S", "NEW", "REF", "View", "blob_id", "blobs_at", "close", "commit", "commit_steps", "git", "git_dir", "init",
+__all__ = ["ANY", "CHUNK", "LOCK_STALE_S", "NEW", "REF", "View", "blob_id", "blobs_at", "close_task", "commit", "commit_steps", "git", "git_dir", "init",
            "lock_age", "make_commit", "merge_text", "on_disk", "parse_said", "paths", "put", "read_stamp", "seed_blob", "status", "store_log",
            "store_read", "sync", "tip", "update", "valid_rel"]

@@ -64,8 +64,12 @@ a minute ago it now asks the store.
 * A room's own tree is seeded from the store at branch time (`git.seed_task_tree_script`): every store path the branch does not
   track is written from `refs/rig/tasks` through `git archive`, the index and HEAD untouched, and only the room's own task file,
   its plan and the map's notes are committed on the branch. The canonical `PROJECT-MAP.md` is copied, never committed.
-* Writes go through the doors: the panel's form editor, `merge/finish`, `merge/conflicts` and `taskclose` all commit to the store
-  (`taskstore.commit_copy`), and the base never moves.
+* Writes go through the doors: the panel's form editor (`taskedit`), the panel's add-task door (`taskwrite`), the merge
+  (`merge/finish`, `merge/conflicts`) and `taskclose` all commit to the store (`taskstore.commit_copy`), and the base never moves.
+  A task the owner files is therefore ONE store commit of the new `proposed/<id>.md` plus the copy `sync` lays down. Measured on
+  CT 109 on 2026-11-30 before the door was put on that path: it took the branch path, and `git add` refused the now-ignored
+  `docs/TASKS` (HTTP 500) - or, had the ignore line not been there, it would have committed the bookkeeping back into the branch
+  the project had just left. `dry_run` writes nothing and wakes no dispatcher pass.
 
 ## Rollback
 

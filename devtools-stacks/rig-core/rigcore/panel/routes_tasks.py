@@ -79,7 +79,7 @@ def post_task_hold(ctx, data, caller):
         # tick that sees the value dates it: `editsig.cleared_used`); an unreadable-room mark is dropped as before
         cleared = panel.clear_audit_mark("", task)
         sha, why = ("", "rigcore.panel.taskfile is not installed here") if panel._rigcore_taskfile is None else panel._rigcore_taskfile.edit(
-            os.path.join(panel.PROJECTS_ROOT, project), project, "clear", task, panel.PROJECTS_ROOT, time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()))   # a full timestamp: usable more than once a day
+            os.path.join(panel.PROJECTS_ROOT, project), "clear", task, panel.PROJECTS_ROOT, time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()))   # a full timestamp: usable more than once a day
         panel._CACHE.pop("dash_tasks", None)
         panel._CACHE.pop("tasks", None)
         panel.note_action("task cleared" if (cleared or sha) else "task NOT cleared",
@@ -145,6 +145,6 @@ def post_add_task(ctx, data, caller):
     panel.note_action("add-task" + ("" if body.get("ok") else " REFUSED"),
                "%s/%s" % (str(data.get("project") or ""), body.get("id") or str(data.get("title") or "")),
                body, caller=caller)
-    if body.get("ok"):
+    if body.get("ok") and not body.get("dry_run"):      # a dry run writes nothing: there is nothing to wake the dispatcher for
         panel._nudge.schedule_pass("task added")
     return ctx._json(body, status)
