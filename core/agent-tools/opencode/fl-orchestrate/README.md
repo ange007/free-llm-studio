@@ -145,4 +145,11 @@ not in provider.models of the OpenCode config - add it or re-run setup"); a prob
 
 `npm test` runs the automated plugin tests. `tests/test-offline-smoke.js` is a manual check of an installed configuration.
 The automated tests import the source modules directly, and `tests/test-package.js` builds the
-package in a temporary copy and checks it. `npm run build` writes `dist/` (not committed).
+package in a temporary copy and checks it. What the aggregate runs is the whole contract - CI runs `npm test` and names
+no file - so `tests/suite-chain-check.js` runs as `pretest`, before the chain, and fails when a `tests/test-*.js` file is
+not invoked by `scripts.test`. It sits outside the aggregate on purpose (a segment cannot certify its own presence) and
+outside the `test-*.js` glob, beside the suite's other helpers. The chain is split on `&&` and parsed, never filtered:
+every segment, empty ones included, must be exactly `node tests/<file>`, and each non-manual file is invoked exactly
+once. Nothing else belongs in the aggregate - `# && ` comments the whole line out in the shell, `echo node tests/<file>`
+only prints the command, a piped segment reports `tee`'s exit code - and `test-offline-smoke.js` is the one exemption,
+named with its reason. `npm run build` writes `dist/` (not committed).
