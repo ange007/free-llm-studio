@@ -45,7 +45,7 @@ def _repo(tmp_path):
     """A minimal private repository the build may copy from, with the gate's own tools beside it."""
     repo = tmp_path / "src"
     (repo / "rig").mkdir(parents=True)
-    for name in ("make-rig.sh", "publish-audit.py", "key-shapes.pcre"):
+    for name in ("make-rig.sh", "publish-audit.py", "key-shapes.pcre", "export-privacy.py"):
         shutil.copy(os.path.join(ROOT, "rig", name), str(repo / "rig" / name))
     (repo / "devtools-stacks/proxy").mkdir(parents=True, exist_ok=True)
     _write_router(repo, PRIVATE_HOST)
@@ -74,6 +74,14 @@ MANIFEST = {
 }
 
 
+def _fixture_inventory(docs):
+    """The private half of the export seam stands beside the manifest. The fixture rig has no project of
+    its own, so the inventory is empty: a build that checks for nothing publishes everything, and the
+    build now refuses to start without the file at all."""
+    with open(str(docs / "export-private.json"), "w", encoding="utf-8") as handle:
+        json.dump({"names": []}, handle)
+
+
 def _fixture_manifest(tmp_path, defaults=None):
     path = tmp_path / "src" / "docs" / "rig" / "manifest.json"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -81,6 +89,7 @@ def _fixture_manifest(tmp_path, defaults=None):
     payload["defaults"] = defaults or []
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(payload, handle)
+    _fixture_inventory(path.parent)
     return path
 
 
@@ -159,6 +168,7 @@ def test_the_skill_row_replaces_the_private_dev_domains(tmp_path):
     manifest["defaults"] = [default]
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(manifest, handle)
+    _fixture_inventory(path.parent)
     done, out = _build(tmp_path)
     assert done.returncode == 0, done.stdout + done.stderr
     row = (out / "devtools-stacks/openhands-canvas/skills/self-infrastructure/SKILL.md").read_text(encoding="utf-8")
@@ -228,6 +238,12 @@ def test_the_export_carries_a_complete_rigcore_install_and_store_cli(tmp_path):
     done = subprocess.run(["bash", os.path.join(ROOT, "rig", "make-rig.sh"), "--out", str(out)],
                           capture_output=True, text=True, env=dict(os.environ, **ENV_BASE), timeout=600)
     assert done.returncode == 0, done.stdout[-6000:]
+    # A default rule that matches nothing is a rule about a file that changed shape: the build applies
+    # every default it ships and says so, not one fewer without a word.
+    applied = [line for line in done.stdout.splitlines() if "defaults applied:" in line]
+    assert applied, done.stdout[-6000:]
+    assert "DEFAULT NOT APPLIED" not in done.stdout, done.stdout
+    assert int(applied[0].rsplit(":", 1)[1].strip()) == len(_real_manifest()["defaults"]), done.stdout
 
     for rel in ("rigcore/__init__.py", "install", "pkginstall.py", "_movelib.py", "moves.json",
                 "rigcore/common/taskstore.py", "rigcore/common/taskfile.py"):

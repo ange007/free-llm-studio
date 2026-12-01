@@ -665,6 +665,78 @@
    "match": "`kontrl\\.now`, `vicus\\.now`",
    "replace": "`*.now`",
    "why": "the two app names were this rig's dev domains; a reader's rig has its own"
+  },
+  {
+   "path": "devtools-stacks/app-host-scripts/project-dir-perms-guard",
+   "match": "(?m)^DEFAULT_PROJECTS = \\(.*\\)$",
+   "replace": "DEFAULT_PROJECTS = tuple(p for p in rigconf.get(\"PROJECT_DIR_PERMS_PROJECTS\", \"\").replace(\",\", \" \").split())",
+   "why": "the six are this installation's own project list; a reader's is a setting with a neutral empty default, and the config file beside the script stays the documented door"
+  },
+  {
+   "path": "devtools-stacks/app-host-scripts/project-dir-perms-guard",
+   "match": "the default is this rig's own six, under this\\n    rig's own projects root - so an installation that has not written the config yet still sweeps\\n    exactly what 2026-09-28's incident measured\\.",
+   "replace": "the default is whatever\n    `PROJECT_DIR_PERMS_PROJECTS` names (nothing until it does); the config file is\n    the documented door, one full project path per line.",
+   "why": "the sentence described this rig's own six; the published copy describes its own setting"
+  },
+  {
+   "path": "devtools-stacks/app-host-scripts/mirror-sync.conf",
+   "match": "(?m)^([a-z0-9][A-Za-z0-9@._-]*(?:/[A-Za-z0-9@._-]+)?)[ \\t]+([A-Za-z0-9@._-]+)$",
+   "replace": "# \\g<1>  \\g<2>",
+   "why": "the map is this installation's own project list; a reader writes their own rows, and the format the header documents is preserved by the example rows that stay"
+  },
+  {
+   "path": "devtools-stacks/systemd/openhands-serve.service",
+   "match": "-e SANDBOX_VOLUMES=[^\\n\\\\]*",
+   "replace": "-e SANDBOX_VOLUMES=${PROJECTS_ROOT}/example-app:/workspace/example-app:rw,${PROJECTS_ROOT}/libs:/workspace/libs:rw,${PROJECTS_ROOT}/components:/workspace/components:rw,/root/oh-workspace/conversations:/oh-state/conversations:rw,/root/oh-workspace/bash_events:/oh-state/bash_events:rw,/root/.openhands-sandbox-home:/home/openhands/.openhands:rw,/root/.openhands/skills:/home/openhands/.openhands/skills:ro,/root/oh-workspace/no-git:/workspace/.git:ro,/root/shadow-git:/shadow-git:ro",
+   "why": "the sandbox bound this installation's own project tree by name; a reader's rig binds its own, and the two shared monorepo directories travel as the general conventions they are"
+  },
+  {
+   "path": "devtools-stacks/systemd/openhands-serve.service",
+   "match": "(?m)^EnvironmentFile=-/run/openhands-serve\\.env$",
+   "replace": "EnvironmentFile=-/run/openhands-serve.env\nEnvironmentFile=-/etc/rig.conf",
+   "why": "the volume default above reads ${PROJECTS_ROOT}, which is a config value only systemd reads from the unit's own EnvironmentFile lines: the sibling units all read /etc/rig.conf, and this one must too or it binds a path nobody writes"
+  },
+  {
+   "path": "devtools-stacks/rig-core/rigcore/common/config.py",
+   "match": "(?m)^PROJECTS_ROOT_DEFAULT = \"[^\"]*\"$",
+   "replace": "PROJECTS_ROOT_DEFAULT = \"/srv/projects\"",
+   "why": "this host's view is `/etc/rig.conf`'s answer; the default a stranger inherits is a neutral one"
+  },
+  {
+   "path": "devtools-stacks/rig-core/rigcore/common/config.py",
+   "match": "(?m)^APP_HOST_PROJECTS_ROOT_DEFAULT = \"[^\"]*\"$",
+   "replace": "APP_HOST_PROJECTS_ROOT_DEFAULT = \"/srv/projects\"",
+   "why": "the app host's spelling is this rig's own; the published default is neutral"
+  },
+  {
+   "path": "devtools-stacks/rig-core/rigcore/common/config.py",
+   "match": "(?m)^ROOT_ALIASES = \\(.*\\)$",
+   "replace": "ROOT_ALIASES = (\"/srv/projects\",)",
+   "why": "the alias list is every spelling this rig's tree had during the move; a published registration starts from the neutral one"
+  },
+  {
+   "path": "devtools-stacks/host-scripts/rigconf.py",
+   "match": "(?m)^PROJECTS_ROOT_DEFAULT = \"[^\"]*\".*$",
+   "replace": "PROJECTS_ROOT_DEFAULT = \"/srv/projects\"  # a host writes its own view in /etc/rig.conf (PROJECTS_ROOT)",
+   "why": "the twin of the config.py row above: the two blocks hold the same defaults, and the sentence that described this host's live view is replaced by the documented door"
+  },
+  {
+   "path": "devtools-stacks/host-scripts/rigconf.py",
+   "match": "(?m)^APP_HOST_PROJECTS_ROOT_DEFAULT = \"[^\"]*\".*$",
+   "replace": "APP_HOST_PROJECTS_ROOT_DEFAULT = \"/srv/projects\"  # a host writes its own in /etc/rig.conf (APP_HOST_PROJECTS_ROOT)",
+   "why": "the twin of the config.py row above, and the comment included: it named this rig's own path as if it were a reader's"
+  },
+  {
+   "path": "devtools-stacks/host-scripts/rigconf.py",
+   "match": "(?m)^ROOT_ALIASES = \\(.*\\)$",
+   "replace": "ROOT_ALIASES = (\"/srv/projects\",)",
+   "why": "the twin of the config.py row above"
+  },
+  {
+   "path": "devtools-stacks/rig-core/rigcore/common/config.py",
+   "match": "_setting\\(\"HOOKS_PATH\", \"/hooks.json\" if _IN_CONTAINER else \"[^\"]*\"\\)",
+   "replace": "_setting(\"HOOKS_PATH\", \"/hooks.json\" if _IN_CONTAINER else \"/var/lib/rig/hooks.json\")",
+   "why": "the host-side default named this operator's own tree; a reader installs its own path, and the container-side default is already the generic one"
   }
  ],
  "readme": {

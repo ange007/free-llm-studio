@@ -1289,10 +1289,6 @@
   "kontrl": 2,
   "vicus": 1
  },
- "rig/make-rig.sh": {
-  "kontrl": 2,
-  "vicus": 2
- },
  "rig/mcp/README.md": {
   "components/": 1,
   "pie-js": 2

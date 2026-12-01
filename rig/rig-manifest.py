@@ -289,6 +289,99 @@ DEFAULTS = [
      r"Host(`\g<1>.example.local`)", "the second zone is this installation's own; a reader's is not"),
     ("devtools-stacks/openhands-canvas/skills/self-infrastructure/SKILL.md", r"`kontrl\.now`, `vicus\.now`",
      r"`*.now`", "the two app names were this rig's dev domains; a reader's rig has its own"),
+    # ---- the installation's own projects in a functional position (owner, 2026-11-30) ----
+    #
+    # `rig/export-privacy.py` neutralises a private name by rewriting it to a neutral example, which is
+    # the right answer for prose and the wrong one here: a project map, a sandbox volume and a default
+    # list renamed to an example reads as working and is not, and a reader's own projects belong in a
+    # setting rather than in a literal. So the functional positions become a setting or a commented
+    # example *here* - before the anonymiser runs, so the neutral never has to be rewritten back.
+    #
+    # The default list: the guard sweeps the projects the setting names, and nothing else until it does.
+    ("devtools-stacks/app-host-scripts/project-dir-perms-guard", r"(?m)^DEFAULT_PROJECTS = \(.*\)$",
+     'DEFAULT_PROJECTS = tuple(p for p in rigconf.get("PROJECT_DIR_PERMS_PROJECTS", "")'
+     '.replace(",", " ").split())',
+     "the six are this installation's own project list; a reader's is a setting with a neutral empty "
+     "default, and the config file beside the script stays the documented door"),
+    # ...and the docstring that explained the old fallback, so the published copy is not left describing
+    # a default that no longer exists.
+    ("devtools-stacks/app-host-scripts/project-dir-perms-guard",
+     r"the default is this rig's own six, under this\n    rig's own projects root - so an installation "
+     r"that has not written the config yet still sweeps\n    exactly what 2026-09-28's incident measured\.",
+     "the default is whatever\n    `PROJECT_DIR_PERMS_PROJECTS` names (nothing until it does); the "
+     "config file is\n    the documented door, one full project path per line.",
+     "the sentence described this rig's own six; the published copy describes its own setting"),
+    # The project map: a published copy carries the map commented as an example, in the very format its
+    # own header documents (`<tree, relative to the projects root>  <mirror name>`), and `@carry` - the
+    # rig's own refs, not this installation's projects - stays live for whichever reader fills a row.
+    ("devtools-stacks/app-host-scripts/mirror-sync.conf",
+     r"(?m)^([a-z0-9][A-Za-z0-9@._-]*(?:/[A-Za-z0-9@._-]+)?)[ \t]+([A-Za-z0-9@._-]+)$",
+     r"# \g<1>  \g<2>",
+     "the map is this installation's own project list; a reader writes their own rows, and the format "
+     "the header documents is preserved by the example rows that stay"),
+    # The sandbox volume set: one example project plus the shared conventions, every mount the canvas
+    # state needs unchanged. `[^\n\\]*` and not `[^\\]*`: a character class that stops at a newline
+    # cannot swallow the next physical line if a future edit folds the line's continuation away.
+    ("devtools-stacks/systemd/openhands-serve.service", r"-e SANDBOX_VOLUMES=[^\n\\]*",
+     "-e SANDBOX_VOLUMES=${PROJECTS_ROOT}/example-app:/workspace/example-app:rw,"
+     "${PROJECTS_ROOT}/libs:/workspace/libs:rw,${PROJECTS_ROOT}/components:/workspace/components:rw,"
+     "/root/oh-workspace/conversations:/oh-state/conversations:rw,"
+     "/root/oh-workspace/bash_events:/oh-state/bash_events:rw,"
+     "/root/.openhands-sandbox-home:/home/openhands/.openhands:rw,"
+     "/root/.openhands/skills:/home/openhands/.openhands/skills:ro,"
+     "/root/oh-workspace/no-git:/workspace/.git:ro,/root/shadow-git:/shadow-git:ro",
+     "the sandbox bound this installation's own project tree by name; a reader's rig binds its own, and "
+     "the two shared monorepo directories travel as the general conventions they are"),
+    # ...and the setting `${PROJECTS_ROOT}` is read from: systemd expands only what the unit's own
+    # EnvironmentFile lines give it, and this unit's single one names a transient address file - so an
+    # unset variable would quietly bind a root-relative path, which is exactly the shape of a file
+    # that reads as working and is not. The sibling units all read `/etc/rig.conf`; this one joins them,
+    # with `-` on the line so a host that has not written the file yet still starts.
+    ("devtools-stacks/systemd/openhands-serve.service",
+     r"(?m)^EnvironmentFile=-/run/openhands-serve\.env$",
+     "EnvironmentFile=-/run/openhands-serve.env\nEnvironmentFile=-/etc/rig.conf",
+     "the volume default above reads ${PROJECTS_ROOT}, which is a config value only systemd reads from "
+     "the unit's own EnvironmentFile lines: the sibling units all read /etc/rig.conf, and this one must "
+     "too or it binds a path nobody writes"),
+    # The projects-root defaults (2026-10-25 root rename): the anonymiser turns a path literal into
+    # `${PROJECTS_ROOT}`, which is not a default - it is a file that reads as working and is not. A
+    # neutral path-shaped default is. `rigconf.py`'s twin block, same rows, so the pair the
+    # `test_projects_root_one_place.py` invariant holds equal in the source stays equal in the export.
+    ("devtools-stacks/rig-core/rigcore/common/config.py", r'(?m)^PROJECTS_ROOT_DEFAULT = "[^"]*"$',
+     'PROJECTS_ROOT_DEFAULT = "/srv/projects"',
+     "this host's view is `/etc/rig.conf`'s answer; the default a stranger inherits is a neutral one"),
+    ("devtools-stacks/rig-core/rigcore/common/config.py",
+     r'(?m)^APP_HOST_PROJECTS_ROOT_DEFAULT = "[^"]*"$',
+     'APP_HOST_PROJECTS_ROOT_DEFAULT = "/srv/projects"',
+     "the app host's spelling is this rig's own; the published default is neutral"),
+    ("devtools-stacks/rig-core/rigcore/common/config.py", r"(?m)^ROOT_ALIASES = \(.*\)$",
+     'ROOT_ALIASES = ("/srv/projects",)',
+     "the alias list is every spelling this rig's tree had during the move; a published registration "
+     "starts from the neutral one"),
+    # The twin block's two assignment lines carry trailing comments (the config.py ones do not), and the
+    # comments are this rig's own answer, not a description of the setting - "this host's view today",
+    # "the path worktree add records there". So the match takes the whole line, or the published copy
+    # would read a neutral default explained as this installation's live path.
+    ("devtools-stacks/host-scripts/rigconf.py", r'(?m)^PROJECTS_ROOT_DEFAULT = "[^"]*".*$',
+     'PROJECTS_ROOT_DEFAULT = "/srv/projects"  # a host writes its own view in /etc/rig.conf '
+     '(PROJECTS_ROOT)',
+     "the twin of the config.py row above: the two blocks hold the same defaults, and the sentence that "
+     "described this host's live view is replaced by the documented door"),
+    ("devtools-stacks/host-scripts/rigconf.py",
+     r'(?m)^APP_HOST_PROJECTS_ROOT_DEFAULT = "[^"]*".*$',
+     'APP_HOST_PROJECTS_ROOT_DEFAULT = "/srv/projects"  # a host writes its own in /etc/rig.conf '
+     '(APP_HOST_PROJECTS_ROOT)',
+     "the twin of the config.py row above, and the comment included: it named this rig's own path as if "
+     "it were a reader's"),
+    ("devtools-stacks/host-scripts/rigconf.py", r"(?m)^ROOT_ALIASES = \(.*\)$",
+     'ROOT_ALIASES = ("/srv/projects",)',
+     "the twin of the config.py row above"),
+    # The hooks file's default is this operator's own workspace path; a published host writes its own.
+    ("devtools-stacks/rig-core/rigcore/common/config.py",
+     r'_setting\("HOOKS_PATH", "/hooks.json" if _IN_CONTAINER else "[^"]*"\)',
+     '_setting("HOOKS_PATH", "/hooks.json" if _IN_CONTAINER else "/var/lib/rig/hooks.json")',
+     "the host-side default named this operator's own tree; a reader installs its own path, and the "
+     "container-side default is already the generic one"),
 ]
 
 # What must never travel, with the reason. Everything not named above is excluded by default; these are
