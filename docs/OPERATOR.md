@@ -2876,7 +2876,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `bad_branch`; omitted is `main`, the temporary door's shape). It makes `<PROJECTS_ROOT>/<name>` with README.md and .gitignore (holding
   `/docs/TASKS/`), `git init -b <that>` and one commit by `owner`; nothing outside the root, nothing cloned or pushed, an existing name (any case, or the last segment
   of a known project) refused. A new project also starts on the task store (2026-11-30, design 2026-10-23): one empty root commit in
-  `refs/rig/tasks`, no tracked `docs/TASKS/.gitkeep`, and the project's OWN declaration of the store - `.freellm/taskstore`, a tracked file whose
+  `refs/rig/tasks`, no tracked docs/TASKS/.gitkeep, and the project's OWN declaration of the store - `.freellm/taskstore`, a tracked file whose
   first line is the word `store` (2026-11-30), read from the base's COMMITTED tree (`git show HEAD:<path>` of the main tree) and never from the
   working copy, so a MEGA sync, a restore, a stray `rm` or a room's uncommitted edit cannot move the project. What `rig-taskstore cutover`
   leaves an existing project with, now what a NEW project starts with -

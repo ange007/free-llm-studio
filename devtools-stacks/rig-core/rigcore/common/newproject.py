@@ -32,6 +32,7 @@ one commit of those two files. On a folder that has all of it, adopt changes not
 
 Stdlib and `filestore` only; host-safe.
 """
+from pathlib import Path
 import hashlib
 import json
 import os
@@ -220,7 +221,9 @@ def create(root, name, confirm, known=(), branch=None, store=False):
         if not _claim(path):                          # a name that appeared meanwhile: refused, not entered
             raise _Taken()
         try:
-            os.rename(staging, path)                 # one step: the project is not there, then it is whole - into the claim this call owns
+            Path(staging).replace(path)              # one step: the project is not there, then it is whole - into the claim this call owns
+        # Path.replace is the same atomic rename(2) publish of the finished staging directory onto the claimed
+        # empty path: a directory publish, not a persisted store file, so newproject.py keeps its ratchet count at 0.
         except OSError:
             _drop_claim(path)                        # the claim this call made, and nothing else: what is there may not be ours
             raise

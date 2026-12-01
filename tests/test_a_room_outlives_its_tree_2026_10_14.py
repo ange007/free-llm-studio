@@ -590,7 +590,7 @@ def test_a_failed_commit_of_a_new_task_does_not_leave_it_staged(tmp_path, monkey
     def fake(argv, **kw):
         verb = [a for a in argv if a in ("add", "commit", "reset")]
         calls.append(verb[0] if verb else argv[-1])
-        return types.SimpleNamespace(returncode=1 if verb and verb[0] == "commit" else 0, stdout="", stderr="hook refused")
+        return types.SimpleNamespace(returncode=1 if verb and verb[0] == "commit" else 0, stdout=b"", stderr="hook refused")
     monkeypatch.setattr(rs.subprocess, "run", fake)
     payload, status = rs.add_task_write({"project": "kontrl", "title": "a task", "acceptance": "it works", "severity": "minor"})
     assert status == 500 and calls[-3:] == ["add", "commit", "reset"], calls

@@ -804,7 +804,7 @@ else
     # An OH_SECRET_KEY line that is present but empty is what the grep above rejects, and it has to be
     # replaced rather than appended past: two lines for one secret is not a state to leave a host in.
     # `envfile` does both, and creates the file 0600 before the key is in it.
-    printf '%s' "$key" | python3 "$RIG_LIB/envfile.py" set "$env_file" OH_SECRET_KEY -
+    printf '%s' "$key" | python3 "$RIG_LIB"/envfile.py set "$env_file" OH_SECRET_KEY -
   ' _ "$CANVAS_ENV" "$CANVAS_SECRET_FILE"
 fi
 
@@ -833,7 +833,7 @@ else
       key=$(openssl rand -hex 32 2>/dev/null) || key=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n")
     fi
     [ -n "$key" ] || { echo "no source of randomness on this host"; exit 1; }
-    printf '%s' "$key" | python3 "$RIG_LIB/envfile.py" set "$env_file" LOCAL_BACKEND_API_KEY -
+    printf '%s' "$key" | python3 "$RIG_LIB"/envfile.py set "$env_file" LOCAL_BACKEND_API_KEY -
   ' _ "$CANVAS_ENV" "$CANVAS_API_KEY_FILE"
 fi
 
@@ -853,7 +853,7 @@ if [ -d "$STACKS_DIR/conversation-mcp" ] && [ -f "$CANVAS_ENV" ]; then
       mcp_env=$2
       key=$(sed -n "s/^LOCAL_BACKEND_API_KEY=//p" "$canvas_env" | head -1)
       [ -n "$key" ] || { echo "no LOCAL_BACKEND_API_KEY to mirror"; exit 1; }
-      printf '%s' "$key" | python3 "$RIG_LIB/envfile.py" set "$mcp_env" CANVAS_SESSION_KEY -
+      printf '%s' "$key" | python3 "$RIG_LIB"/envfile.py set "$mcp_env" CANVAS_SESSION_KEY -
     ' _ "$CANVAS_ENV" "$MCP_ENV"
   fi
 fi

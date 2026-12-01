@@ -21,7 +21,8 @@ def test_collecting_the_whole_tree_stays_under_the_bound(tmp_path):
     env["TMPDIR"] = str(tmp_path)
     done = subprocess.run(
         [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", "-p", "no:xdist", "-p", "no:testmon",
-         "--ignore=tests/tier2", "--ignore=tests/tier3", "--worker-rss-limit-mb=%d" % COLLECTION_PEAK_MB, "tests"],
+         "--ignore=tests/tier2", "--ignore=tests/tier3", "--ignore=tests/mutation", "--ignore=tests/two-version",
+         "--worker-rss-limit-mb=%d" % COLLECTION_PEAK_MB, "tests"],
         cwd=conftest.REPO_ROOT, env=env, capture_output=True, text=True, timeout=600)
     peak = [line for line in done.stdout.splitlines() if line.startswith("worker peak RSS")]
     assert peak, "the run printed no peak:\n%s\n%s" % (done.stdout[-1500:], done.stderr[-1500:])

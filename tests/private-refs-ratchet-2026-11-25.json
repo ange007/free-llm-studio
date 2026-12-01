@@ -337,8 +337,7 @@
   "this network": 7
  },
  "devtools-stacks/litellm/hooks.env": {
-  "hypervisor path": 1,
-  "this network": 1
+  "hypervisor path": 1
  },
  "devtools-stacks/litellm/probe.json": {
   "room uuid": 1

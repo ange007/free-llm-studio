@@ -115,7 +115,11 @@ def test_the_pair_this_suite_was_handed_is_the_frozen_one(pair):
     prev, cand, mode = pair
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT,
                           capture_output=True, text=True, timeout=60).stdout.strip()
-    assert cand == head and prev != cand
+    assert cand == head
+    if prev == cand:
+        # a first tag cut at `installed` is a same-SHA pair: the shared rule (tv2_pair.verify_pair)
+        # admits it only as a labelled bootstrap, and this case states that
+        assert mode == "bootstrap"
     assert mode in ("two-version", "bootstrap")
 
 
