@@ -26,15 +26,8 @@ def ops(monkeypatch):
 
     fake = types.ModuleType("mcp.server.fastmcp")
     fake.FastMCP = FastMCP
-    for name in ("mcp", "mcp.server", "mcp.server.auth"):
+    for name in ("mcp", "mcp.server"):
         monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
-    _stub = type("_Stub", (), {"__init__": lambda self, *a, **k: None})
-    provider = types.ModuleType("mcp.server.auth.provider")
-    provider.TokenVerifier, provider.AccessToken = _stub, _stub
-    monkeypatch.setitem(sys.modules, "mcp.server.auth.provider", provider)
-    settings = types.ModuleType("mcp.server.auth.settings")
-    settings.AuthSettings = _stub
-    monkeypatch.setitem(sys.modules, "mcp.server.auth.settings", settings)
     monkeypatch.setitem(sys.modules, "mcp.server.fastmcp", fake)
     spec = importlib.util.spec_from_file_location("rig_ops_results_test", conftest.REPO_ROOT + "/rig/mcp/rig_ops.py")
     module = importlib.util.module_from_spec(spec)
@@ -99,7 +92,6 @@ def test_panel_post_keeps_complete_artifact_chunk_json(ops, monkeypatch):
         assert kwargs["truncate_output"] is False
         return {"exit_code": 0, "stdout": json.dumps(payload), "stderr": ""}
 
-    monkeypatch.setattr(ops, "_local_addresses", lambda: {"127.0.0.1", "localhost"})
     monkeypatch.setattr(ops, "run_remote", remote)
     assert ops._panel_post("/api/dash/agent-work", {"action": "download"}) == payload
 

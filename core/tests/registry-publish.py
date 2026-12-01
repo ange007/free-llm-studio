@@ -6,10 +6,8 @@ directory; `read_registry` must be `identity.merge_registry` of the two, `publis
 through the store door (beside the gateway config), say "unchanged" when nothing moved, follow an overlay change, and refuse (loudly) a registry it cannot read - a stale copy
 is never written over a good one by a half-read.
 """
-import atexit
 import json
 import os
-import shutil
 import sys
 import time
 import tempfile
@@ -19,7 +17,6 @@ ROOT = os.path.join(HERE, "..")
 sys.path[:0] = [os.path.join(ROOT, "lib"), os.path.join(ROOT, "litellm")]
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
 TMP = tempfile.mkdtemp(prefix="registry-publish-")
-atexit.register(shutil.rmtree, TMP, ignore_errors=True)
 os.environ["PROVIDER_REGISTRY"] = os.path.join(TMP, "providers-registry.json")
 os.environ["LITELLM_CONFIG"] = os.path.join(TMP, "config.yaml")        # the gateway store door puts the merged copy beside the config
 os.environ.pop("PROVIDER_REGISTRY_LOCAL", None)

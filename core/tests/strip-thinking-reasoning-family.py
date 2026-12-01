@@ -17,11 +17,9 @@ of the two symbols it actually needs is enough to import it anywhere, including 
 `litellm` package installed.
 """
 import asyncio
-import atexit
 import importlib.machinery
 import importlib.util
 import os
-import shutil
 import sys
 import types
 
@@ -134,7 +132,6 @@ for entry in data["providers"]:
         entry.setdefault("adapter", {})["body"] = moved
 data["model_quirks"] = []
 scratch = os.path.join(tempfile.mkdtemp(prefix="strip-thinking-"), "providers-registry.json")
-atexit.register(shutil.rmtree, os.path.dirname(scratch), ignore_errors=True)
 json.dump(data, open(scratch, "w", encoding="utf-8"))
 os.environ["PROVIDER_REGISTRY"] = scratch
 provider_map.reset()

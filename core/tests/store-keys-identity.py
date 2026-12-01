@@ -14,11 +14,9 @@ Plain assertions: `python3 tests/store-keys-identity.py`. Claims:
   4. the writers: `cache_share.summarise` files a row under its deployment; `plan_gate.stamp_since` keeps a deployment's `since` per store key
   5. ratchet: no planner reader looks a store up by the legacy route alone
 """
-import atexit
 import json
 import os
 import re
-import shutil
 import sys
 import tempfile
 
@@ -28,7 +26,6 @@ sys.path[:0] = [os.path.join(ROOT, "lib"), os.path.join(ROOT, "litellm")]
 os.environ["PROVIDER_REGISTRY"] = os.path.join(ROOT, "litellm", "providers-registry.json")
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
 SCRATCH = tempfile.mkdtemp(prefix="store-keys-")
-atexit.register(shutil.rmtree, SCRATCH, ignore_errors=True)
 os.environ["PROVIDER_REGISTRY_LOCAL"] = os.path.join(SCRATCH, "none.json")
 sys.modules["litellm"] = None
 

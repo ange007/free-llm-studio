@@ -433,6 +433,7 @@
  "devtools-stacks/rig-core/rigcore/common/config.py": {
   "container id": 1,
   "hypervisor path": 5,
+  "mdns name": 1,
   "this network": 4
  },
  "devtools-stacks/rig-core/rigcore/common/gitstore.py": {
@@ -476,6 +477,9 @@
   "container id": 4,
   "hypervisor path": 1
  },
+ "devtools-stacks/rig-core/rigcore/lanes.py": {
+  "room uuid": 1
+ },
  "devtools-stacks/rig-core/rigcore/loop.py": {
   "container id": 1
  },
@@ -487,6 +491,7 @@
   "hypervisor path": 1
  },
  "devtools-stacks/rig-core/rigcore/panel/mcp_demos.py": {
+  "mdns name": 3,
   "this network": 1
  },
  "devtools-stacks/rig-core/rigcore/panel/pageactions.py": {
@@ -500,6 +505,9 @@
  },
  "devtools-stacks/rig-core/rigcore/panel/roomsweeps.py": {
   "hypervisor path": 1
+ },
+ "devtools-stacks/rig-core/rigcore/panel/routes_projects.py": {
+  "mdns name": 1
  },
  "devtools-stacks/rig-core/rigcore/panel/worktrees.py": {
   "hypervisor path": 2
@@ -2246,9 +2254,6 @@
  },
  "tests/test_local_refusal_install.py": {
   "container id": 1
- },
- "tests/test_make_rig_export_gate_2026_11_30.py": {
-  "mdns name": 6
  },
  "tests/test_mcp_full_view_2026_10_18.py": {
   "room uuid": 4

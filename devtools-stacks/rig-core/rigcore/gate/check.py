@@ -258,7 +258,7 @@ def restore_retired_tree(cid, row, head):
         fresh["tree_restore_ts"] = time.time()
         return fresh
     _records.update_goal(cid, mark)
-    ok, why = _git.ensure_task_tree(_git.task_home(cid, row), _records.row_projects(row), row.get("branch"), task=str(row.get("task") or ""))
+    ok, why = _git.ensure_task_tree(_git.task_home(cid, row), _records.row_projects(row), row.get("branch"))
     if not ok:
         _common.log("дерево:", "%s: не повернулось для виміру - %s" % (str(cid)[:8], str(why)[:140]))
         _records.update_goal(cid, lambda fresh: dict(fresh, tree_restore_why=str(why)[:200]))
@@ -285,15 +285,13 @@ def _note_check_heads(cid, state, cause, head):
         pass
 
 
-def _record(cid, cmd, head, state, line, excerpt="", cause="", evidence=None):
+def _record(cid, cmd, head, state, line, excerpt="", cause=""):
     def mark(row):
         now = datetime.utcnow().isoformat()
         row["check_ran"] = cmd
         row["check_state"] = state
         row["check_line"] = line[:300]
         row["check_at"] = now
-        if evidence is not None:
-            row["check_evidence"] = evidence
         if state == "unmeasured":
             row["check_cause"] = cause or _cause.RIG_UNMEASURED     # a CODE the gate sets where it knows why, never read back from the line
             row.pop("check_green", None)
@@ -352,7 +350,7 @@ def check_gate_run(cid):
     if head and _refresh.refresh_due(row) and _refresh.refresh_branch(cid, row).get("state") == "merged":
         row = _records.recall_goal(cid) or row                   # a refresh that had to wait (the room was working) is due: a new head, measured below
         head = _git.branch_head(cid, project) or head
-    if head and row.get("check_head") == head and row.get("check_ran") == cmd and "check_evidence" in row \
+    if head and row.get("check_head") == head and row.get("check_ran") == cmd \
             and row.get("check_green") in (True, False) and not _crash_unclassified(row, head):
         if (row["check_green"] and row.get("check_f2p") == _base.UNMEASURED
                 and time.time() - float(row.get("check_f2p_ts") or 0) >= UNMEASURED_RETRY_S):
@@ -437,18 +435,8 @@ def measure_in_background(cid, head):
 def _run_check(cid, row, cmd, project, head, refreshed=False):
     """The measurement itself, stamped on the room's goal record while it runs (`places.step_in_flight`): a pass over a head
     already measured returns before this and writes nothing. `refreshed`: the base was merged into the branch for this very run - once."""
-    observations = []
-
-    def record(state, line, excerpt="", cause=""):
-        exact = observations and all(step["tested_head"] == head for step in observations) and bool(head)
-        verdict = state if exact else _result.UNMEASURED
-        if observations and state == _result.UNMEASURED:
-            observations[-1]["verdict"] = state
-        evidence = {"command": cmd, "requested_head": head or "", "verdict": verdict, "steps": observations}
-        _record(cid, cmd, head, state, line, excerpt, cause, evidence=evidence)
-
     def unmeasured(why, cause=_cause.RIG_UNMEASURED):
-        record(_result.UNMEASURED, why, cause=cause)
+        _record(cid, cmd, head, "unmeasured", why, cause=cause)
         _common.log("перевірка:", "%s: не виміряна - %s" % (str(cid)[:8], why[:140]))
         return None, why
 
@@ -468,26 +456,18 @@ def _run_check(cid, row, cmd, project, head, refreshed=False):
     reports = expect in (EXPECT_RUNS, _measurement.EXPECT_MEASURES)   # stage 0 of either kind: its job is a command that runs and reports
     for step in steps:
         args = dict(step["args"], app=app, worktree=key, timeout=STEP_TIMEOUT_S)
-        reply = _serverkit.sk_call(step["tool"], args, timeout=STEP_TIMEOUT_S + 100)
-        res = _result.interpret(reply, step["text"], step["tool"],
+        res = _result.interpret(_serverkit.sk_call(step["tool"], args, timeout=STEP_TIMEOUT_S + 100), step["text"], step["tool"],
                                 "serverkit не відповів на %s (інструмента може не бути)" % step["tool"])
-        reported_head = (reply or {}).get("tested_head") if isinstance(reply, dict) else None
-        tested_head = reported_head if re.fullmatch(r"[0-9a-f]{40}", str(reported_head or "")) else ""
-        exact = bool(tested_head) and tested_head == head
-        observations.append({"command": step["text"], "tested_head": tested_head, "exit": res["exit"],
-                             "verdict": res["state"] if exact else _result.UNMEASURED})
         said = res["said"]
         if res["state"] in (_result.UNREACHABLE, _result.UNMEASURED):
             return unmeasured(res["line"])
-        if reported_head is not None and not exact:
-            return unmeasured("ServerKit did not verify the requested Git head")
         gone = _result.not_collected(said) if res["state"] in (_result.RED, _result.GREEN) else ""
         if gone:
             # the runner selected no test: the file the check names is not one it collects (its include rule, a mis-named path) - the
             # task's fault, told as that. A stage 0 (the room writes the test) is red with the line, so the room renames it; otherwise unmeasured.
             line = _i18n.t("gate.check.test_not_collected", path=str(step["args"].get("spec") or step["args"].get("filter") or step["text"])[:160])
             if reports:
-                record("red", line, res["excerpt"])
+                _record(cid, cmd, head, "red", line, res["excerpt"])
                 _common.log("check:", "%s: red - %s (%s)" % (str(cid)[:8], line, gone[:60]))
                 return False, line
             return unmeasured(line, cause=_cause.NAMED_TEST_MISSING)      # the named test is not one the runner collects: the file is the defect
@@ -519,7 +499,7 @@ def _run_check(cid, row, cmd, project, head, refreshed=False):
             dead = _result.load_error(said) if reports else ""
             if dead:                      # a test that does not load is not a red test: the room is told why
                 line = _i18n.t("gate.check.test_not_loaded", why=dead)
-                record("red", line, res["excerpt"], cause=_cause.LOAD_ERROR)
+                _record(cid, cmd, head, "red", line, res["excerpt"], cause=_cause.LOAD_ERROR)
                 _common.log("check:", "%s: red - %s" % (str(cid)[:8], line))
                 return False, line
             if reports and res["counts"]["reported"]:
@@ -528,12 +508,12 @@ def _run_check(cid, row, cmd, project, head, refreshed=False):
             line = res["line"]
             if reports:
                 line += " - не запустився або не показав жодного тесту (етапу 0 досить, щоб запускався)"
-            record("red", line, res["excerpt"])
+            _record(cid, cmd, head, "red", line, res["excerpt"])
             _common.log("перевірка:", "%s: червона - %s" % (str(cid)[:8], line))
             return False, line
         if expect == EXPECT_RUNS and not res["counts"]["reported"]:     # a measurement may print a timing, not counts
             line = "`%s`: код 0, але жодного тесту не показано (етапу 0 треба, щоб тест запускався)" % step["text"][:100]
-            record("red", line, res["excerpt"])
+            _record(cid, cmd, head, "red", line, res["excerpt"])
             return False, line
         # a step that names a test file or a filter and ran NO test (exit 0, "No tests executed", a file that is not there) proved
         # nothing: not measured, never green (daa18ab8: `php artisan test tests/Feature/GlobalSettingsUsageTest.php` on a missing file)
@@ -546,11 +526,11 @@ def _run_check(cid, row, cmd, project, head, refreshed=False):
     if reports:
         line = "`%s`: запускається і звітує про тести%s (етап 0: червоний очікується)" % (
             cmd[:120], ", тест червоний" if ran_red else "")
-        record("green", line)
+        _record(cid, cmd, head, "green", line)
         _common.log("перевірка:", "%s: запускається (етап 0)" % str(cid)[:8])
         return True, line
     line = "`%s`: зелена (%d виклик%s)" % (cmd[:120], len(steps), "" if len(steps) == 1 else "ів")
-    record("green", line)
+    _record(cid, cmd, head, "green", line)
     _common.log("перевірка:", "%s: зелена" % str(cid)[:8])
     proved = prove_new_test(cid, cmd, head)
     return (False, proved) if proved else (True, line)

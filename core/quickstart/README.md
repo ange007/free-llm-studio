@@ -10,86 +10,40 @@ this page.
 
 ## What you need
 
-* Docker with Compose, Bash, OpenSSL, and curl 7.76 or later;
-* one Google AI Studio API key (`GEMINI_API_KEY`). See [../docs/providers.md](../docs/providers.md)
-  for provider limits and costs.
+* docker with compose;
+* at least one provider key. What each provider gives and what it costs is in
+  [../docs/providers.md](../docs/providers.md); Google AI Studio is the fastest to obtain.
 
 ## Run it
 
-From the repository root, create a private `.env` with a generated gateway master key. The command
-refuses any existing `.env`, including a broken symlink.
-
 ```bash
 cd quickstart
-(
-  set +ax
-  unset key
-  if [[ -e .env || -L .env ]]; then
-    printf '%s\n' 'Refusing to replace the existing .env.' >&2
-    exit 1
-  fi
-  umask 077
-  set -o noclobber
-  key=$(openssl rand -hex 16) || exit
-  printf 'LITELLM_MASTER_KEY=sk-%s\nGEMINI_API_KEY=\n' "$key" > .env
-)
+cp .env.example .env
+$EDITOR .env                 # a master key and one provider key
+docker compose up -d
+docker compose logs -f litellm
 ```
 
-Open `.env` in your editor and fill in `GEMINI_API_KEY`. Keep the generated `LITELLM_MASTER_KEY`
-on its own line, without quotes or spaces. Leave other provider keys unset for this run.
-Compose gives exported variables priority over an env file. This block clears the credential
-variables in a subshell and explicitly selects the `.env` you edited:
+Then, both protocols against the same port:
 
 ```bash
-(
-  unset LITELLM_MASTER_KEY GEMINI_API_KEY NVIDIA_NIM_API_KEY MISTRAL_API_KEY OPENROUTER_API_KEY || exit
-  docker compose --env-file .env up -d &&
-    docker compose --env-file .env logs --tail=20 litellm
-)
+# OpenAI
+curl -s localhost:4000/v1/models -H "Authorization: Bearer $LITELLM_MASTER_KEY" | head -c 200
+
+# Anthropic
+curl -s -X POST localhost:4000/v1/messages \
+  -H "x-api-key: $LITELLM_MASTER_KEY" -H "anthropic-version: 2023-06-01" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"code","max_tokens":25,"messages":[{"role":"user","content":"say ready"}]}'
 ```
 
-Once the proxy has started, run both inference requests from the same directory. Both use `plan`,
-whose primary model in `litellm.config.yaml` uses the Google key. The snippet reads the master key
-from `.env` as text and reuses it via curl's header stdin, keeping it out of shell history, tracing,
-and curl's arguments and environment.
-
-```bash
-(
-  set +ax
-  unset master_key
-  master_key=$(sed -n 's/^LITELLM_MASTER_KEY=//p' .env)
-  master_key=${master_key%$'\r'}
-  if [[ ! $master_key =~ ^sk-[[:xdigit:]]{32}$ ]]; then
-    printf '%s\n' 'Set the generated LITELLM_MASTER_KEY in quickstart/.env first.' >&2
-    exit 1
-  fi
-
-  # OpenAI Chat Completions
-  printf 'Authorization: Bearer %s\n' "$master_key" |
-    curl --disable --noproxy '*' --fail-with-body --silent --show-error --write-out '\n' \
-      http://127.0.0.1:4000/v1/chat/completions \
-      -H @- -H 'Content-Type: application/json' \
-      -d '{"model":"plan","max_tokens":256,"messages":[{"role":"user","content":"Reply with only the word ready."}]}' ||
-    exit
-
-  # Anthropic Messages
-  printf 'x-api-key: %s\n' "$master_key" |
-    curl --disable --noproxy '*' --fail-with-body --silent --show-error --write-out '\n' \
-      http://127.0.0.1:4000/v1/messages \
-      -H @- -H 'anthropic-version: 2023-06-01' -H 'Content-Type: application/json' \
-      -d '{"model":"plan","max_tokens":256,"messages":[{"role":"user","content":"Reply with only the word ready."}]}'
-)
-```
-
-Look for the answer in `choices[0].message.content` (OpenAI) or in a `text` block in `content`
-(Anthropic). The Anthropic reply may start with a `thinking` block.
+A reply may open with a `thinking` block — the free heads reason out loud, and the answer is in the `text`
+block after it. Read the text block, not `content[0]`.
 
 ## The three things that go wrong first
 
-**A `plan` request fails.** Check `docker compose --env-file .env logs litellm` for the error.
-The gateway master key authenticates the client to LiteLLM; `GEMINI_API_KEY` authenticates the primary
-route to Google. If you edited `.env` after startup, rerun the Compose command above to apply the
-changes. The NVIDIA fallback for `plan` needs its own key.
+**`/v1/models` is empty, or every call fails.** No working provider key. `docker compose logs litellm`
+names the provider it could not authenticate with.
 
 **`Invalid model`.** The lane you asked for is not in `litellm.config.yaml`. It has four: `plan`, `code`,
 `review`, `reasoning`. The full setup has more, and a `lane` alias that follows the measurements.

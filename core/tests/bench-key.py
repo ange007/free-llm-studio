@@ -20,14 +20,12 @@ Claims:
      the provider's own endpoint, not a string two providers carry or one the old provider serves itself, not a verdict the proven provider already has;
      a dry run writes nothing and a second run finds nothing
 """
-import atexit
 import contextlib
 import importlib.machinery
 import importlib.util
 import io
 import json
 import os
-import shutil
 import sys
 import tempfile
 
@@ -37,7 +35,6 @@ sys.path[:0] = [os.path.join(ROOT, "lib"), os.path.join(ROOT, "litellm")]
 os.environ["PROVIDER_REGISTRY"] = os.path.join(ROOT, "litellm", "providers-registry.json")
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
 WORK = tempfile.mkdtemp(prefix="bench-key-")
-atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 os.environ["BENCH_BIG_FILE"] = os.path.join(WORK, "bench-big.json")
 
 import provider_map                                           # noqa: E402

@@ -12,11 +12,9 @@ Plain assertions, offline: `python3 tests/lane-pools-published.py`. Claims:
   4. a money ceiling's end: `lane_policy.money_ceiling` gives the end of the provider's own day (`day_window`), which `provider-state` publishes
   5. ratchets: no core module outside `lane_roles.py` holds a literal pool of lane names; no core reader reads the raw `paid:` block but its two writers
 """
-import atexit
 import json
 import os
 import re
-import shutil
 import sys
 import tempfile
 
@@ -26,7 +24,6 @@ sys.path[:0] = [os.path.join(ROOT, "lib"), os.path.join(ROOT, "litellm")]
 os.environ["PROVIDER_REGISTRY"] = os.path.join(ROOT, "litellm", "providers-registry.json")
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
 SCRATCH = tempfile.mkdtemp(prefix="lane-pools-")
-atexit.register(shutil.rmtree, SCRATCH, ignore_errors=True)
 os.environ["PROVIDER_REGISTRY_LOCAL"] = os.path.join(SCRATCH, "none.json")
 sys.modules["litellm"] = None
 

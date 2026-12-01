@@ -209,10 +209,7 @@ def _release_stuck_room(cid, caller=None, park=False):
     parked = _operator_mark(cid, "abandon" if park else "end")
     if parked:
         _legacy_panel.note_action("room release: siblings left alone", cid, ", ".join(parked), caller=caller)
-    import rigcore.panel.agentwork as _agentwork
-    with _agentwork.deletion_guard(cid):
-        _agentwork.before_delete(cid)
-        status = _canvas.status_or_raise(_canvas.request("delete", "/conversations/%s" % cid, timeout=120))
+    status = _canvas.status_or_raise(_canvas.request("delete", "/conversations/%s" % cid, timeout=120))
     _legacy_panel.note_action("room release", cid, status, caller=caller)
     gone, why = [], ""
     if _legacy_panel.room_keys is not None:

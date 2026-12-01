@@ -216,8 +216,13 @@ def tool_output_text(events, raw_texts=()):
 
 
 def measured_run_text(row, head):
-    """The declared check's attested green line on this head, as another source for a literal quote."""
-    return squash(str(row.get("check_line") or "")) if _runverdict.acceptance_proven(row, head) else ""
+    """The lines of the bridge's OWN green runs of `head` on a goal record (`test_line`, `check_line`), squashed: a place a `done`'s acceptance quote
+    may come from beside the room's tool outputs (2026-11-08: four good `done`s were refused over a quote the bridge's green run of that head
+    carries). A red run, one of another head or an unmeasured one adds nothing (`common.runverdict`)."""
+    row = row or {}
+    lines = [row.get(line) for line, verdict in (("test_line", _runverdict.suite_verdict), ("check_line", _runverdict.task_check_verdict))
+             if verdict(row, head)[0] == _runverdict.GREEN]
+    return squash(" ".join(str(line) for line in lines if line))
 
 
 def quote_problem(quote, haystack):
@@ -240,18 +245,18 @@ def quote_problem(quote, haystack):
 
 def done_claim_problem(row, head=None, read_only=False):
     """The reason an outcome of `done` is not accepted ("" when it is, or the outcome is not `done`). `head`: the branch's current head
-    (see `acceptance_proven`). `read_only`: a report-only room (`writes: false`) has no run and no test result to quote: its report is the proof
+    (see `gate_green`). `read_only`: a report-only room (`writes: false`) has no run and no test result to quote: its report is the proof
     (`gate.readonly` judges it), so its `done` is never refused for a run."""
     if str((row or {}).get("outcome") or "").strip().lower() != "done" or read_only:
         return ""
-    return run_problem(row) or ("" if _runverdict.acceptance_proven(row, head) else str((row or {}).get("outcome_quote_problem") or ""))
+    return run_problem(row) or ("" if gate_green(row, head) else str((row or {}).get("outcome_quote_problem") or ""))
 
 
 def quote_only(row, head=None):
     """True when the ONLY thing against a `done` is its acceptance quote: the run is not red and not unreached (`run_problem`), the quote is not
-    in the room's outputs, and the rig has no matching proof to outweigh that (`acceptance_proven`)."""
+    in the room's outputs, and the rig has no green run of `head` to outweigh that (`gate_green`)."""
     row = row or {}
-    return bool(row.get("outcome_quote_problem")) and not run_problem(row) and not _runverdict.acceptance_proven(row, head)
+    return bool(row.get("outcome_quote_problem")) and not run_problem(row) and not gate_green(row, head)
 
 
 def rig_check_verdict(row, head=None):
@@ -274,7 +279,7 @@ def soft_quote_note(row, head=None):
     note. The quote is no gate then (`done_claim_problem`); it is said so the record shows why the claim stood."""
     row = row or {}
     problem = str(row.get("outcome_quote_problem") or "")
-    if problem and _runverdict.acceptance_proven(row, head) and str(row.get("outcome") or "").strip().lower() == "done":
+    if problem and gate_green(row, head) and str(row.get("outcome") or "").strip().lower() == "done":
         return _i18n.t("outcome.quote_soft", problem=problem)
     return ""
 
@@ -291,8 +296,8 @@ def done_claim_code(row, head=None):
 
 
 def gate_green(row, head=None):
-    """Whether the existing gate's verdict is green FOR `head` (the task's check when it has one, else the test run).
-    Acceptance substitution uses runner evidence instead. A green counts for the head it measured and no other
+    """Whether the gate's own run is green FOR `head`, the branch's current head (the task's check when it has one, else the test run): a
+    quote that cannot be matched to the room's outputs does not outweigh that. A green counts for the head it measured and no other
     (`common.runverdict`); a caller that does not know the head gets False - a run cannot vouch for a head nobody named."""
     row = row or {}
     verdict = _runverdict.task_check_verdict if row.get("check_cmd") else _runverdict.suite_verdict
@@ -321,8 +326,8 @@ def attempt_ended_badly(row, failure=None, head=None, measure=None):
         # the rig's green run of this head outweighs ONE thing: a `done` the rig itself refused over its quote and ended `partial` (`review.claim.end_done_refused`);
         # a room that said blocked / wrong-task, or partial of its own accord, said it did not solve the task
         refused = state == "partial" and row.get("outcome_claimed") == "done" and bool(row.get("outcome_quote_problem")) and not run_problem(row)
-        return "" if refused and _runverdict.acceptance_proven(row, head) else _i18n.t("outcome.room_said", state=state)
-    if _runverdict.acceptance_proven(row, head) and not run_problem(row):
+        return "" if refused and rig_check_verdict(row, head) == "green" else _i18n.t("outcome.room_said", state=state)
+    if rig_check_verdict(row, head) == "green" and not run_problem(row):
         return ""                                                # proven by the rig's own measurement: never a bad attempt over a quote
     problem = done_claim_problem(row, head, read_only=report_only(row))
     if state == "done" and not problem and not report_only(row) and rig_check_verdict(row, head) == "red":

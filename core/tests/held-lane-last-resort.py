@@ -15,10 +15,8 @@ litellm, no network, nothing under /etc/litellm: `python3 tests/held-lane-last-r
   5. a retry of a group the gate held out whole is not slept before
 """
 import asyncio
-import atexit
 import importlib
 import os
-import shutil
 import sys
 import tempfile
 import time
@@ -27,7 +25,6 @@ import types
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 WORK = tempfile.mkdtemp(prefix="held-lane-last-resort-")
-atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 os.environ["LITELLM_CONFIG"] = os.path.join(WORK, "config.yaml")
 os.environ["LITELLM_POLICY"] = os.path.join(WORK, "providers.yaml")
 os.environ["QUOTA_GATE_DIR"] = WORK

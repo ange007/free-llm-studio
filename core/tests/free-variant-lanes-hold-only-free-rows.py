@@ -7,17 +7,14 @@ external agent's key calls must be free for certain, so the variant (`lane_roles
 
 Plain assertions, offline: `python3 tests/free-variant-lanes-hold-only-free-rows.py`.
 """
-import atexit
 import copy
 import os
-import shutil
 import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 WORK = tempfile.mkdtemp(prefix="free-variant-")
-atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 os.environ["LITELLM_CONFIG"] = os.path.join(WORK, "config.yaml")
 os.environ["FREE_LLM_ETC"] = WORK
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")

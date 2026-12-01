@@ -5,15 +5,14 @@ import json
 import os
 import sys
 
-TA_DIR = os.environ.get("TA_TEST_DIR", "/tmp/ta-test")
-sys.path.insert(0, TA_DIR)
-os.chdir(TA_DIR)
+sys.path.insert(0, "/tmp/ta-test")
+os.chdir("/tmp/ta-test")
 os.environ["TASK_ANALYSIS_LLM_BASE_URL"] = "http://127.0.0.1:4000"
 os.environ["TASK_ANALYSIS_TIMEOUT_SECONDS"] = "30"
 os.environ["TASK_ANALYSIS_CLASSIFIER_LANE"] = "fast"
 import task_analysis as ta
 
-tasks = json.load(open(os.path.join(TA_DIR, "real-tasks.json"), encoding="utf-8"))
+tasks = json.load(open("/tmp/ta-test/real-tasks.json", encoding="utf-8"))
 for item in tasks:
     title = item["title"]
     h = ta.analyze({"task": item["task"], "mode": "heuristic"})

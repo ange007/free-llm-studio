@@ -7,10 +7,8 @@ in the code under test. What it cannot show - that the proxy calls the deploymen
 the wire - is shown on a gateway host with a Router and a real call (`async_pre_call_deployment_hook` on LiteLLM 1.99.0).
 """
 import asyncio
-import atexit
 import json
 import os
-import shutil
 import sys
 import tempfile
 
@@ -19,7 +17,6 @@ ROOT = os.path.join(HERE, "..")
 sys.path[:0] = [os.path.join(ROOT, "lib"), os.path.join(ROOT, "litellm")]
 sys.modules["litellm"] = None                                # `import litellm` fails: the pure parts only, whatever the host has
 SCRATCH = tempfile.mkdtemp(prefix="session-header-")
-atexit.register(shutil.rmtree, SCRATCH, ignore_errors=True)
 os.environ["PROVIDER_REGISTRY"] = os.path.join(ROOT, "litellm", "providers-registry.json")
 os.environ["PROVIDER_REGISTRY_LOCAL"] = os.path.join(SCRATCH, "overlay.json")
 os.environ["LITELLM_DIR"] = SCRATCH

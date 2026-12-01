@@ -307,7 +307,7 @@ def _decide(event, path):
         reason = (
             "Unchanged since your read at step %d (lines 1-%d); you read this file %d times and it is still in your "
             "context above - use it. A fresh copy of any part: `view` with `view_range` (never refused). What you "
-            "learn goes into `docs/TASKS/plans/PLAN-<task>.md`; it survives condensation. File: %s"
+            "learn goes into `docs/plans/PLAN-<task>.md`; it survives condensation. File: %s"
             % (entry["step"], total, entry["count"], path)
         )
 

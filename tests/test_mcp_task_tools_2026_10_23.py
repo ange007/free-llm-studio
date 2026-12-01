@@ -28,15 +28,8 @@ def ops(monkeypatch):
             return lambda fn: fn
     fake = types.ModuleType("mcp.server.fastmcp")
     fake.FastMCP = FastMCP
-    for name in ("mcp", "mcp.server", "mcp.server.auth"):
+    for name in ("mcp", "mcp.server"):
         monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
-    _stub = type("_Stub", (), {"__init__": lambda self, *a, **k: None})
-    provider = types.ModuleType("mcp.server.auth.provider")
-    provider.TokenVerifier, provider.AccessToken = _stub, _stub
-    monkeypatch.setitem(sys.modules, "mcp.server.auth.provider", provider)
-    settings = types.ModuleType("mcp.server.auth.settings")
-    settings.AuthSettings = _stub
-    monkeypatch.setitem(sys.modules, "mcp.server.auth.settings", settings)
     monkeypatch.setitem(sys.modules, "mcp.server.fastmcp", fake)
     loader = importlib.machinery.SourceFileLoader("rig_ops_task_tools_test", RIG_OPS)
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader("rig_ops_task_tools_test", loader))
@@ -106,7 +99,6 @@ def test_a_tasks_text_reaches_the_host_as_data_in_a_quoted_here_document(ops, mo
     def fake_run(host, script, interpreter="bash", timeout=60, truncate_output=True):
         seen["script"] = script
         return {"exit_code": 0, "stdout": json.dumps({"ok": True}), "stderr": ""}
-    monkeypatch.setattr(ops, "_local_addresses", lambda: {"127.0.0.1", "localhost"})
     monkeypatch.setattr(ops, "run_remote", fake_run)
     hostile = "run `touch /tmp/owned` and $(id) and $HOME and 'quotes' and \"double\" and \\ backslash"
     assert ops._panel_post("/api/dash/add-task", {"title": hostile, "acceptance": "x"}) == {"ok": True}

@@ -120,9 +120,8 @@ OpenCode-сторона (субагент, верифіковано мною):
 - `contracts.js` — валідація envelope/конфіга, capability snapshot (свіжість ≤ 24 h, floor:
   `toolCall`/`contextTokens≥8192`/`outputTokens≥2048`), `extractFinalJson` (один parse, без
   LLM-repair), ліміти.
-- `assessment.js` — HTTP-клієнт до Assessment door: ліміти (task ≤ 8000, body ≤ 16 KiB); надмірний complete brief
-  відхиляється (`PAYLOAD_TOO_LARGE`) до надсилання, а якщо body не вміщується — опускається довільний
-  context (`contextOmitted`), а не обрізається задача; single-flight, TTL-кеш 300 c, деградація `ASSESSMENT_UNAVAILABLE`
+- `assessment.js` — HTTP-клієнт до Assessment door: ліміти (task ≤ 8000, body ≤ 16 KiB +
+  `taskTruncated`), single-flight, TTL-кеш 300 c, деградація `ASSESSMENT_UNAVAILABLE`
   (без LLM-замінника — чесний блок).
 - `runner.js` — RunManager: run-записи `${workspaceIdentity}|${sessionID}|${rootMessageID}`,
   DAG stage-ів, ≤ 2 read-only паралельних stage, **один managed writer** (немає одночасного

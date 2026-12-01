@@ -17,7 +17,7 @@ const client = {
     prompt: async (input) => {
       calls.push(["prompt", input]);
       history.set("child-user", { id: "child-user", sessionID: "child", type: "user", text: input.text, time: { created: 1 } });
-      history.set("child-answer", { id: "child-answer", sessionID: "child", type: "assistant", finish: "stop", time: { created: 2, completed: 3 }, content: [{ type: "text", text: "result" }] });
+      history.set("child-answer", { id: "child-answer", sessionID: "child", type: "assistant", time: { created: 2 }, content: [{ type: "text", text: "result" }] });
       return { id: "child-user", created: 1 };
     },
     wait: async () => calls.push(["wait"]),

@@ -17,13 +17,11 @@ provider is whichever registry entry names a `day_zone`, and the control is one 
   5. no spend-log query counts the UTC day by itself any more.
 """
 import ast
-import atexit
 import datetime
 import importlib.machinery
 import importlib.util
 import os
 import re
-import shutil
 import sys
 import tempfile
 import types
@@ -34,7 +32,6 @@ sys.path[:0] = [os.path.join(ROOT, "lib"), os.path.join(ROOT, "litellm")]
 os.environ["PROVIDER_REGISTRY"] = os.path.join(ROOT, "litellm", "providers-registry.json")
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
 os.environ["QUOTA_GATE_DIR"] = tempfile.mkdtemp(prefix="day-window-")
-atexit.register(shutil.rmtree, os.environ["QUOTA_GATE_DIR"], ignore_errors=True)
 sys.modules["litellm"] = None                                # `import litellm` fails: the pure parts only, whatever the host has
 
 import day_window                                            # noqa: E402

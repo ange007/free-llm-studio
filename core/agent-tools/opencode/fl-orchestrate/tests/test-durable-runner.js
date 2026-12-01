@@ -292,23 +292,6 @@ try {
       assert.equal((await w.restarted.manager.approveEscalation(w.runId, { stageId: w.stageId, nonce: w.nonce })).ok, false, "M5: the withdrawn nonce stays dead");
     }
   }
-  {
-    // The plain-message provenance is part of the run record. A bare-confirmation run carries
-    // taskFromContext/rawTask in memory only until they joined RUN_FIELDS, so the report's
-    // "task from context" line was gone after a restart while the task itself stayed durable.
-    const prov = make({ suffix: "prov" });
-    const rec = { ...saved, runId: "prov-run", rootMessageID: "prov-user", parentSessionID: "prov-chat",
-      taskFromContext: true, rawTask: "Go ahead and sync the workspace" };
-    prov.store.save(prov.manager._runKey(rec), rec);
-    const onDisk = JSON.parse(readFileSync(prov.store._recordPath(prov.manager._runKey(rec)), "utf8")).run;
-    assert.equal(onDisk.taskFromContext, true, "taskFromContext is written to the run record");
-    assert.equal(onDisk.rawTask, "Go ahead and sync the workspace", "rawTask is written to the run record");
-    const restarted = make({ suffix: "prov" });
-    await restarted.manager.recover("prov-run");
-    const restored = [...restarted.manager.runs.values()].find((run) => run.runId === "prov-run");
-    const report = await restarted.manager._report(restored);
-    assert.match(report.output, /task from context: the user's message was "Go ahead and sync the workspace"/, "the report line survives a restart");
-  }
   assert.equal(validateConfig(DEFAULT_OPTIONS).ok, true);
   const original = '{\n// user comment\n"model":"user/model", "agent":{"custom":{"steps":9}}, "plugin":[],\n}\n';
   const registered = registerConfigText(original, join(root, "plugin"));

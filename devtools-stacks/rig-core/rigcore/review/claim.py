@@ -18,7 +18,6 @@ import rigcore.gate.readonly as _readonly
 from rigcore import notify as _notify
 from rigcore import outcome as _outcome
 from rigcore import records as _records
-import rigcore.review.carryblock as _carryblock
 from rigcore import room as _room
 
 
@@ -50,8 +49,7 @@ def say_outcome(chat_id, thread, state, quote, notes):
 
 
 def done_refusal_text(row):
-    """The fix item a refused `done` gets (R9): what the run said, in English, the two ways out, and the one check that
-    proves the still-open blocker on this head (`review.carryblock.acceptance_note`) when the record names it."""
+    """The fix item a refused `done` gets (R9): what the run said, in English, and the two ways out."""
     row = row or {}
     line = " ".join(str(row.get("test_line") or row.get("test_unmeasured") or "").split())[:200]
     if row.get("test_green") is False:
@@ -60,14 +58,8 @@ def done_refusal_text(row):
         problem = "your acceptance_quote is not a test result - copy it from the output of one of the DONE WHEN calls"
     else:
         problem = "the last run did not reach the task's package (%s)" % (line or "no details")
-    text = _prompts.numbered(["Your `done` was refused: %s. Make DONE WHEN green, or call %s with state=partial."
-                             % (problem, _prompts.OUTCOME_TOOL_NAME)])
-    # studio-room-check-evidence (2026-11-29): a refused `done` also names the one check that ends the refusal, so a room that
-    # offers a broad green suite next reads what it still has to prove (`review.carryblock`).
-    carried = _carryblock.acceptance_note(row)
-    if carried:
-        text += _common.NL + _common.NL + carried
-    return text
+    return _prompts.numbered(["Your `done` was refused: %s. Make DONE WHEN green, or call %s with state=partial."
+                              % (problem, _prompts.OUTCOME_TOOL_NAME)])
 
 
 TERMINAL_SETTING = "rooms.done_refusal_terminal"

@@ -1,8 +1,8 @@
 """2026-11-08: ten finished rooms ended with merge_ok false and no merge_why; four good `done`s were refused only because the acceptance quote
 was not in the room's own tool outputs, while the bridge's own measured run of the same head (`test_line` / `check_line`) was green.
 
-A shut gate always carries a sentence and a code, whichever sub-gate refused without words; and the runner-attested green line of the task's
-check on the same head (`runverdict.acceptance_proven`) counts as a place the quote may come from - a bare green run stands for no check."""
+A shut gate always carries a sentence and a code, whichever sub-gate refused without words; and the bridge's own green run line of the same
+head counts as a place the quote may come from."""
 import conftest  # noqa: F401
 import pytest
 import rigcore.common.mergecode as mc
@@ -81,29 +81,18 @@ def _quote(monkeypatch, row, quote, seen_text="nothing useful"):
 
 
 RUN = {"test_green": True, "test_head": HEAD, "test_line": "components/pie-js: Tests: 492 passed, 492 total"}
-CHECK = {"check_cmd": "pytest t.py", "check_green": True, "check_head": HEAD, "check_line": "t.py::test_a PASSED 1 passed in 0.2s",
-         "check_evidence": {"command": "pytest t.py", "requested_head": HEAD, "verdict": "green",
-                             "steps": [{"command": "pytest t.py", "tested_head": HEAD, "exit": 0, "verdict": "green"}]}}
+CHECK = {"check_cmd": "pytest t.py", "check_green": True, "check_head": HEAD, "check_line": "t.py::test_a PASSED 1 passed in 0.2s"}
 
 
 def test_a_quote_from_the_bridges_green_run_of_the_same_head_is_accepted(monkeypatch):
-    # the runner-attested green of the task's check on this head is the place the quote may come from
+    assert _quote(monkeypatch, RUN, "Tests: 492 passed, 492 total") == ""
     assert _quote(monkeypatch, CHECK, "1 passed in 0.2s") == ""
-    # a bare green run stands for no check the runner did not attest: no proof, no acceptance
-    assert _quote(monkeypatch, RUN, "Tests: 492 passed, 492 total") != ""
 
 
 def test_a_quote_from_the_bridges_run_of_another_head_or_a_red_run_is_not(monkeypatch):
     assert _quote(monkeypatch, dict(RUN, test_head="ffff0000"), "Tests: 492 passed, 492 total")
     assert _quote(monkeypatch, dict(RUN, test_green=False), "Tests: 492 passed, 492 total")
     assert _quote(monkeypatch, dict(CHECK, check_green=None), "1 passed in 0.2s")
-    # an attested run of a head nobody named, or a red one, does not vouch for the head the gate asked about
-    foreign = dict(CHECK, check_evidence={"command": "pytest t.py", "requested_head": "ffff0000", "verdict": "green",
-                                        "steps": [{"command": "pytest t.py", "tested_head": "ffff0000", "exit": 0, "verdict": "green"}]})
-    assert _quote(monkeypatch, foreign, "1 passed in 0.2s")
-    red = dict(CHECK, check_green=False, check_evidence={"command": "pytest t.py", "requested_head": HEAD, "verdict": "red",
-                                                        "steps": [{"command": "pytest t.py", "tested_head": HEAD, "exit": 1, "verdict": "red"}]})
-    assert _quote(monkeypatch, red, "1 passed in 0.2s")
 
 
 def test_a_quote_in_neither_place_is_still_refused_and_the_rooms_own_output_still_counts(monkeypatch):

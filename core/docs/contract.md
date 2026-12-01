@@ -8,22 +8,9 @@ gateway promises, in what shape, and what a consumer may rely on.
 Everything below is versioned by `version` in each file. A consumer must check it and refuse rather than
 guess: a missing field is a bug, a bumped version is a decision.
 
-Current: **version 2** for `usage.json` (2026-09-15), **version 1** for `guard.json`, **version 2** for `health.json` (2026-09-08)
-and **version 2** for the `model-watch` report (2026-09-13); together they are contract level 1 (section 0). Section 5 gained the notice hook's command line, `hooks.env`
+Current: **version 2** for `usage.json`, **version 1** for `guard.json`, **version 2** for `health.json` (2026-09-08)
+and **version 2** for the `model-watch` report (2026-09-13). Section 5 gained the notice hook's command line, `hooks.env`
 and `lib/env.py` on 2026-10-18; that is additive, so no file changed version.
-
-## 0. The contract level
-
-One number names the whole contract: **level 1**. A release (`release.toml`, `contract = 1`) carries it, and `tools/release cut` refuses a
-release whose `release.toml` says another level than this section. A change to any row below that is not additive raises the level, and a
-level change is a MAJOR release. The table is checked by `tests/contract-level.py` against the code that writes each file.
-
-| level 1 | `version` | written by | read by |
-|---|---|---|---|
-| `usage.json` | 2 | `litellm/model-usage-json` (`CONTRACT_VERSION`) | a consumer outside the core |
-| `guard.json` | 1 | `litellm/model-guard` (`"version"`) | a consumer outside the core |
-| `health.json` | 2 | `litellm/model-health` (`VERSION`) | |
-| `model-watch` report | 2 | `litellm/model-watch` (`REPORT_VERSION`) | a consumer outside the core |
 
 ## 1. The endpoints
 
@@ -279,36 +266,14 @@ written        epoch seconds
 hour, day      {"rows": [...], "totals": {...}}   the spend log, grouped
   rows[]       alias, served, calls, failed, avg_s, tok_in, tok_out, spend
 history[]      hour, calls, failed, tok_in        25 hours, for a chart
-failures       {"hour": {...}, "day": {...}}      counts by error class and message
-  rows[]       alias, reason, message, failures, tok_in
-  reason       the exception class LiteLLM recorded
-  message      the text underneath it, which is the part that names a cause: one line, redacted (a key, a
-               ciphertext or a run of 16+ hex characters is replaced by a placeholder), up to 200 characters
-limits         caps, paid, purse, rows
-  rows[]       lane, kind, known, lane_on, percent, ceiling_percent, resets_at, note
-  lane_on      the policy's own `paid:` switch for that lane (a lane with no entry, such as a free band, is true)
-  purse        {window: {percent, resets_at}} of the first basket that has windows given as a share used
-lanes          {basket: {lane alias: links}}: which lanes each provider is a link of, from the router's config
-               (additive, no version bump)
-allowances[]   provider, policy_name, served_as, free, auto_routed, calls, failed,
+failures       {"hour": {...}, "day": {...}}      counts by error class
+limits         band, caps, paid, purse, rows
+  rows[]       lane, kind, known, enabled, percent, ceiling_percent, resets_at, note
+allowances[]   provider, policy_name, served_as, free, enabled, calls, failed,
                tok_in, percent, day_capacity, request_cap, rpm, source,
-               day_start, resets_at, day_zone, day_label   (the last four added 2026-10-20, no version bump)
-  auto_routed  the basket is in the policy's top-level `enabled:` list. Not "this provider is switched on": a paid
-               subscription lane is rightly absent from that list while carrying the day's traffic
-cooldowns      the router's own cooldown list, `model-cooldowns --json` (additive, no version bump)
-  known        false when it could not be read: unknown, not "nothing cooled"; `why` says which
-  checked      epoch seconds the list was read; every `back_in` / `remaining` is from here, not from `written`
-  deployments[], lanes_out{}, chains_out{}, clamped_recent[], holds{}   what is cooled, per lane and per chain
-served         {day, week, window_hours, families, min_share}, or {error}: who answered each room lane's successful
-               calls. `day` / `week` are {lane: {ok, total, dominant, dominant_share, serves, models[]}}; a consumer
-               must not read `dominant` of a lane whose `serves` is false. Freshness is the snapshot's `written`
+               day_start, resets_at, day_zone, day_label   (added 2026-10-20, no version bump)
 error          "" when the read succeeded
 ```
-
-**Version 2 (2026-09-15)** renamed two fields and nothing else: both were called `enabled` and answered different
-questions, `limits.rows[].enabled` (the paid switch, now `lane_on`) and `allowances[].enabled` (auto-route membership,
-now `auto_routed`). Version 1's spelling is not written any more. `failures[].message`, `lanes`, `cooldowns` and `served`
-were added without a bump: a field a consumer does not know is ignored, so a strict superset does not change the version.
 
 `resets_at` is what a consumer should show instead of inventing a countdown: allowances reset on the
 provider's clock, not ours.
@@ -330,9 +295,6 @@ lanes{}           per lane: verdict, seconds, served, detail, checked, evidence
   verdict         ok | slow | prose | garbage | dead
   evidence        "traffic" | "probe 8k" | "probe 25k"   - how it was decided
 usable_lanes[]    lanes with verdict ok or slow
-agent_lanes_ok    true when any lane is usable
-dead_lanes[]      lanes this guard measured and found not answering (a lane it does not measure is unknown, not dead)
-gateway_down      true when the gateway itself is down rather than a limit; written on every pass, so a healthy one clears it
 recommended_lane  the lane a consumer should use for agent work
 recommended_unfit true when that lane answers but cannot carry a loop
 paused_until      epoch: nothing answers; wait, do not start work

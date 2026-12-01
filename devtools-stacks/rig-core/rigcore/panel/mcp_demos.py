@@ -15,7 +15,6 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 import rigcore.actions.result as _result
-import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
 import rigcore.common.projectlist as _projectlist
 import rigcore.panel.stores as _stores
@@ -156,11 +155,6 @@ def dash_demos():
         # command line is just as up as one raised from this page.
         known = demos_known()
         names = {c["suggested"] for c in candidates} | set(known)
-        # The zone a demo's wildcard name lives in, read through the one door every script uses
-        # (`DEV_DOMAIN`: `sk-run`, `sk-traefik-route`, `site-watch`): it is this installation's zone,
-        # not the code's - a literal publishes this network's TLD into a public export and resolves
-        # on no rig that named its own.
-        zone = _config.rig_setting("DEV_DOMAIN", "now")
         raised = {}
         # One session, every name at once. It used to be one session per name, which is three HTTP
         # requests and a handshake each; the handshake answered nothing and the waits were serial.
@@ -183,18 +177,18 @@ def dash_demos():
             row = dict(known.get(name) or {})
             slug = name[:-5] if name.endswith("-demo") else name
             # The address a person can actually open, in the order they can be trusted: the published
-            # port always works, `<name>.<DEV_DOMAIN>` is a LAN-wide wildcard (measured: an
-            # `nslookup` of a demo's own name answers this rig's APPHOST), and `.demo.local` resolves
-            # nowhere - the app host publishes only the wildcard zone, and its dnsmasq container is
-            # not even running. Offering `.demo.local` first is why the demo "did not open".
+            # port always works, `<name>.now` is a LAN-wide wildcard (measured: `nslookup pie-js-demo.now`
+            # answers this rig's own APPHOST), and `.demo.local` resolves nowhere - the app host publishes
+            # only `.now`, and its dnsmasq container is not even running. Offering `.demo.local` first is
+            # why the demo "did not open".
             # rig-repo-2026-09-27-rig-code-falls-back-to-this-rigs-addresses: this line hardcoded
             # `192.168.1.247` and ignored `APP_HOST` altogether (a second, independent bug from the
             # env var's own name being wrong - see APP_HOST's own definition above) - on another rig it
             # would have opened a demo link into *this* one. `port and APP_HOST` falls to the same
-            # wildcard name the no-port branch already uses when APP_HOST is not configured, rather than
+            # `.now` name the no-port branch already uses when APP_HOST is not configured, rather than
             # guessing an address - one fewer link, never a wrong one.
-            row["url"] = ("http://%s:%s" % (_legacy_panel.APP_HOST, port)) if (port and _legacy_panel.APP_HOST) else ("http://%s.%s" % (name, zone))
-            row["url_alt"] = ("http://%s.%s" % (name, zone)) if port else ""
+            row["url"] = ("http://%s:%s" % (_legacy_panel.APP_HOST, port)) if (port and _legacy_panel.APP_HOST) else ("http://%s.now" % name)
+            row["url_alt"] = ("http://%s.now" % name) if port else ""
             own = next((c for c in candidates if c["suggested"] == name), None)
             if own and own.get("via"):
                 # rig-panel-compose-demo: what the project says now beats what an older raise remembered.

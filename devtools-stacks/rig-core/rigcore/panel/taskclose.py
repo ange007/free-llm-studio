@@ -242,16 +242,6 @@ def _move_task_file_committed_locked(project, task, message, name="owner", email
     Returns (`done/`-relative path or `""`, why - `""` on success).
     """
     root = os.path.join(_legacy_panel.PROJECTS_ROOT, project)
-    # design C5/W3: a cut-over project's close is ONE store commit - the room's merge-back and the move to done/ in `taskstore.close_task`, with
-    # nothing on the base branch. The scratch-index path below is for a project whose task files are still on its branch.
-    if _taskfile.cut_over(root):
-        source = "docs/TASKS/%s.md" % task
-        if _taskstore.store_read(root, source)[1] is None and _taskstore.store_read(root, "docs/TASKS/proposed/%s.md" % task)[1] is None:
-            return "", "no such open task file"
-        sha, why = _taskstore.close_task(root, project, task, outcome=outcome)
-        if not sha:
-            return "", why
-        return "docs/TASKS/done/%s.md" % task, ""
     # Forward-slash always: these are git pathspecs (and the `done/`-relative path handed back to the
     # caller), not OS filesystem paths - `os.path.join` would give back backslashes on Windows, which
     # git itself accepts on the command line but which then fail an exact-string comparison against

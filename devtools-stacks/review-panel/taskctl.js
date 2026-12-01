@@ -38,9 +38,7 @@ addDict({
     tc_np_initbranch: "Початкова гілка (не заповнено: main)",
     tc_np_hint: "Тека створюється просто в корені проєктів; поза ним нічого не створюється й не клонується. Назва, що вже є, відхиляється.",
     tc_np_preview: "переглянути", tc_np_create: "створити", tc_np_path: "Буде створено", tc_np_files: "Файли: {files}",
-    tc_np_git: "git init, гілка {branch}, перший коміт; нічого не відправляється.",
-    tc_np_store: "Задачі проєкту з першого ж пишуться в його сховище завдань (refs/rig/tasks), docs/TASKS не трекається.",
-    tc_np_auto: "Автоматизація проєкту вимкнена, поки її не ввімкнено в налаштуваннях проєкту.",
+    tc_np_git: "git init, гілка {branch}, перший коміт; нічого не відправляється.", tc_np_auto: "Автоматизація проєкту вимкнена, поки її не ввімкнено в налаштуваннях проєкту.",
     tc_np_later: "Тут не робиться, потрібне окремо:", tc_np_nd_hooks: "охоронні хуки кімнат (oh-hooks-apply)", tc_np_nd_suite: "набір тестів проєкту",
     tc_np_nd_stack: "стек на VM 105 (sk-run)", tc_np_nd_automation: "рівень автоматизації (поки вимкнено)", tc_np_done: "Проєкт {name} створено.",
     tc_np_source: "Звідки", tc_np_src_empty: "порожній: файли завантажу через SFTP", tc_np_src_git: "з git (клонувати)", tc_np_url: "Адреса git (https://, ssh:// або git@host:; без пароля в ній)",
@@ -111,9 +109,7 @@ addDict({
     tc_np_initbranch: "Initial branch (empty: main)",
     tc_np_hint: "The folder is made directly in the projects root; nothing is created or cloned outside it. A name that already exists is refused.",
     tc_np_preview: "preview", tc_np_create: "create", tc_np_path: "Will be created", tc_np_files: "Files: {files}",
-    tc_np_git: "git init, branch {branch}, a first commit; nothing is pushed.",
-    tc_np_store: "The project's tasks are written to its task store (refs/rig/tasks) from the very first one; docs/TASKS is not tracked.",
-    tc_np_auto: "The project's automation is off until it is switched on in the project's settings.",
+    tc_np_git: "git init, branch {branch}, a first commit; nothing is pushed.", tc_np_auto: "The project's automation is off until it is switched on in the project's settings.",
     tc_np_later: "Not done here, needed separately:", tc_np_nd_hooks: "the rooms' guard hooks (oh-hooks-apply)", tc_np_nd_suite: "the project's test suite",
     tc_np_nd_stack: "the stack on VM 105 (sk-run)", tc_np_nd_automation: "the automation level (off for now)", tc_np_done: "Project {name} created.",
     tc_np_source: "Source", tc_np_src_empty: "empty: I will upload the files over SFTP", tc_np_src_git: "from git (clone)", tc_np_url: "Git address (https://, ssh:// or git@host:; no password in it)",
@@ -508,9 +504,7 @@ const TaskCtl = (() => {
       if(!reply.ok) return box.say(said(reply));
       const plan = reply.plan;
       slot.innerHTML = "<p class=what>" + esc(t("tc_np_path")) + ": <span class=target>" + esc(plan.path) + "</span></p><ul class=plan>" +
-        "<li>" + esc(t("tc_np_files", {files: plan.files.map(f => f.path).join(", ")})) + "</li><li>" + esc(t("tc_np_git", {branch: plan.branch})) + "</li>" +
-        (plan.store ? "<li>" + esc(t("tc_np_store")) + "</li>" : "") +
-        "<li>" + esc(t("tc_np_auto")) + "</li>" +
+        "<li>" + esc(t("tc_np_files", {files: plan.files.map(f => f.path).join(", ")})) + "</li><li>" + esc(t("tc_np_git", {branch: plan.branch})) + "</li><li>" + esc(t("tc_np_auto")) + "</li>" +
         "<li>" + esc(t("tc_np_upload")) + "</li></ul>" +
         "<p class=sub>" + esc(t("tc_np_later")) + " " + reply.not_done.map(k => esc(t("tc_np_nd_" + k))).join("; ") + ".</p>";
       box.say("", true);

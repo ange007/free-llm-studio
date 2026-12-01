@@ -224,22 +224,15 @@ def _verb(env, *args, stdin="", command=None):
 UNIT = {"kind": "megacmd", "path": "/Develop/app", "mode": "bisync", "rig_owned": False, "inherit": False, "ignore_add": ["build/"], "ignore_remove": []}
 
 
-def test_the_door_refuses_anything_off_its_list_and_carries_no_payload_into_the_copy(tmp_path):
+def test_the_door_refuses_anything_off_its_list_and_keeps_the_panels_copy(tmp_path):
     _root, _data, env = _app_host(tmp_path, {"app": UNIT})
     members = {"sync_units": {"app": UNIT}, "sync_projects": {}, "sync_ignore": ["node_modules/"], "listed": ["app"]}
-    held = tmp_path / "copy.json"
-    held.write_text(json.dumps({"sync_units": {}, "sync_projects": {}, "sync_ignore": [], "listed": []}), encoding="utf-8")
-    before = held.read_bytes()
     for command in ("rm -rf /", "megaignore write ../etc", "secret-set ../../x", "access show; id", "backup run", "ensure --apply a/b/c"):
         answer = _verb(env, "serve", stdin=json.dumps(members), command=command)
         assert answer["ok"] is False and answer.get("refused"), command
-    # a refused verb is no call, and the copy is this host's registry projection (projectsource.registry
-    # reads it where the panel's store is not here): a forced command that is refused must not carry its
-    # payload into it. The copy is written by the verb that runs, never by `serve` ahead of the refusal.
-    assert held.read_bytes() == before
+    assert json.loads((tmp_path / "copy.json").read_text()) == members                # what the panel decided is kept, whatever it asked
     answer = _verb(env, "serve", stdin=json.dumps(dict(members, secret="")), command="secret-set git-github.com-bob")
     assert answer["ok"] is False and "one line" in answer["problems"][0]
-    assert held.read_bytes() == before
 
 
 def test_megaignore_follows_the_last_written_rule_and_one_unit_at_a_time(tmp_path):

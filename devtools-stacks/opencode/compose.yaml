@@ -8,17 +8,8 @@ services:
     restart: unless-stopped
     # Everything here comes from this stack's .env, which `rig-stack-env` and `rig-opencode` write (nothing is in this file):
     # FREE_LLM_URL (rig.conf LITELLM_URL), FREE_LLM_KEY (a gateway key of its own, alias devtools-opencode), OPENCODE_SERVER_PASSWORD
-    # (the fixed, public `opencode`: traefik logs in with it, port 4096 asks for `opencode`/`opencode`), WORKSPACE_ROOT and PROJECTS_ROOT (rig.conf),
-    # plus /etc/rig-ops/token.env, the bearer of the rig-ops MCP server over the server's own http route (rig-ops-mcp.service mints it).
-    # The token file is the second, later entry, so its RIG_OPS_TOKEN wins over the empty one rig-stack-env declares in `.env`.
-    env_file:
-      - .env
-      - path: /etc/rig-ops/token.env
-        # optional on purpose: compose refuses to start on an env_file that is not there, and a host that
-        # runs this stack before rig-ops-mcp.service has ever started (or that does not publish the route
-        # at all) must not be held up by it. Without the file the rig-ops MCP client carries no bearer and
-        # the route answers 401, which is the honest state of a route that was never minted.
-        required: false
+    # (the fixed, public `opencode`: traefik logs in with it, port 4096 asks for `opencode`/`opencode`), WORKSPACE_ROOT and PROJECTS_ROOT (rig.conf).
+    env_file: .env
     ports:
     - 4096:4096
     volumes:

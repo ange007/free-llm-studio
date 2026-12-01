@@ -11,12 +11,10 @@ recorded log and compares their answers with the new ones.
   4. --live, on the gateway host: for several instants and every window, model-health's old statements (as-of the instant) and the new
      counting give the same groups
 """
-import atexit
 import importlib.machinery
 import importlib.util
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,7 +22,6 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 WORK = tempfile.mkdtemp(prefix="spend-window-")
-atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 os.environ["FREE_LLM_ETC"] = WORK
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
 os.environ.setdefault("PROVIDER_REGISTRY", os.path.join(ROOT, "litellm", "providers-registry.json"))
@@ -222,7 +219,6 @@ try:
 except RuntimeError:
     check("a refused route raises (the reader says the log could not be read)", True)
 conf = tempfile.mkdtemp(prefix="spend-route-")
-atexit.register(shutil.rmtree, conf, ignore_errors=True)
 url_file, token_file = os.path.join(conf, "url"), os.path.join(conf, "token")
 sw.ROUTE_URL_FILE, sw.ROUTE_TOKEN_FILE = url_file, token_file
 saved_url = os.environ.pop("SPEND_WINDOW_URL", None)

@@ -12,11 +12,9 @@ rows: `python3 tests/daily-cap-counts-routes.py`.
   2. the refusal storm parks the route that is refused, never the lane
   3. a daily limit already written on a lane's name is dropped on the next pass (not at the end of its day), and re-plans once
 """
-import atexit
 import importlib.machinery
 import importlib.util
 import os
-import shutil
 import sys
 import tempfile
 
@@ -24,7 +22,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, "..", "lib"), os.path.join(HERE, "..", "litellm")]
 os.environ.setdefault("PROVIDER_REGISTRY", os.path.join(HERE, "..", "litellm", "providers-registry.json"))
 WORK = tempfile.mkdtemp(prefix="daily-cap-routes-")
-atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 os.environ["FREE_LLM_ETC"] = WORK
 
 PATH = os.path.join(HERE, "..", "litellm", "model-daily-cap")

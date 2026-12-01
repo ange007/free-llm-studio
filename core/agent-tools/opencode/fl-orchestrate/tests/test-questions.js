@@ -81,9 +81,6 @@ function harness({ doc, config = baseConfig(), store = null, promptQueue = [], n
   });
   // A new user message (envelope or plain) -> the ctx the coordinator's tool call would carry.
   const say = (text, agent = "fl-coordinator") => {
-    if (/^(?:(?:--write|--dry) )?(?:fix the parser|redesign the api|another task)$/.test(text)) {
-      text = text.replace(/^(?:(--write|--dry) )?.*$/, (_, flag) => `${flag ? `${flag} ` : ""}Go ahead`);
-    }
     const n = ++messageSeq;
     messages.set(`u${n}`, { info: { id: `u${n}`, agent }, parts: [{ type: "text", text }] });
     messages.set(`a${n}`, { info: { id: `a${n}`, parentID: `u${n}`, agent }, parts: [] });
@@ -150,7 +147,7 @@ const completed = (answers, text = "User has answered your questions.") => ({ st
 {
   const doc = assessmentDocument([{ id: "s1", purpose: "plan", role: "planner", recommended_lane: "plan", model_tier: "free" }], "plan_execute");
   const h = harness({ doc, config: baseConfig({}, { stageSkills: { planner: ["superpowers:brainstorming", "tdd"] } }) });
-  const out = await h.manager.start(h.say("fix the parser"), { op: "start", task: "fix the parser" });
+  const out = await h.manager.start(h.say("fix the parser"), { op: "start" });
   ok(out.metadata.state === "done", "a run with stage skills completes");
   const perm = h.created[0].permission;
   const denyAt = perm.findIndex((r) => r.permission === "skill" && r.action === "deny");
@@ -159,7 +156,7 @@ const completed = (answers, text = "User has answered your questions.") => ({ st
   const text = h.prompts[0].parts[0].text;
   ok(text.includes("Load these skills first, and no others: superpowers:brainstorming, tdd") && !text.includes("Skill loading is disabled"), "the handoff names the skills and drops the disabled sentence");
   const h2 = harness({ doc, config: baseConfig({}, { stageSkills: { reviewer: ["x"] } }) });
-  await h2.manager.start(h2.say("fix the parser"), { op: "start", task: "fix the parser" });
+  await h2.manager.start(h2.say("fix the parser"), { op: "start" });
   ok(h2.prompts[0].parts[0].text.includes("Skill loading is disabled in managed sessions") && !h2.created[0].permission.some((r) => r.permission === "skill" && r.action === "allow"),
     "a role without skills keeps the disabled sentence and the deny");
 }
@@ -169,7 +166,7 @@ const completed = (answers, text = "User has answered your questions.") => ({ st
 // ---------------------------------------------------------------------------
 {
   const h = harness({ doc: blockingDoc() });
-  const out = await h.manager.start(h.say("fix the parser"), { op: "start", task: "fix the parser" });
+  const out = await h.manager.start(h.say("fix the parser"), { op: "start" });
   const run = h.run();
   ok(run.state === "awaiting_answer" && out.metadata.state === "awaiting_answer" && h.created.length === 0, "blocking assessment -> awaiting_answer, no child session");
   ok(Number.isFinite(run.pausedSince) && run.questionRounds === 1 && run.questions[0].source === "assessment" && run.questions[0].recommended === "Postgres" && run.questions[0].id === "q1",
@@ -199,7 +196,7 @@ const completed = (answers, text = "User has answered your questions.") => ({ st
 {
   // Answers of an earlier run/round never count: only question tool calls created after the round opened (or marked for it).
   const h = harness({ doc: blockingDoc() });
-  await h.manager.start(h.say("fix the parser"), { op: "start", task: "fix the parser" });
+  await h.manager.start(h.say("fix the parser"), { op: "start" });
   const run = h.run();
   const old = questionPart("call_old", asked(), { ...completed([["SQLite"]]), time: { start: run.roundOpenedAt - 60000 } });
   h.chat.parts.push(old);
@@ -218,7 +215,7 @@ const completed = (answers, text = "User has answered your questions.") => ({ st
 {
   // Text-only fallback: no metadata.answers, parse the output text. Also a second, unrelated question call is ignored.
   const h = harness({ doc: blockingDoc() });
-  await h.manager.start(h.say("fix the parser"), { op: "start", task: "fix the parser" });
+  await h.manager.start(h.say("fix the parser"), { op: "start" });
   h.chat.parts.push(questionPart("call_a", [{ question: "Unrelated?", header: "x", options: [] }], completed([["no"]])));
   h.chat.parts.push(questionPart("call_b", asked(), { status: "completed", content: [{ type: "text", text: `User has answered your questions: "${QUESTION}"="SQLite, custom note". You can now continue with the user's answers in mind.` }] }));
   await h.manager.answer(h.say("(answer)"), { op: "answer", runId: h.run().runId });
@@ -234,7 +231,7 @@ const completed = (answers, text = "User has answered your questions.") => ({ st
 {
   // Rejected / dismissed question: stays awaiting_answer and says how to answer; then a plain message answers.
   const h = harness({ doc: blockingDoc() });
-  await h.manager.start(h.say("fix the parser"), { op: "start", task: "fix the parser" });
+  await h.manager.start(h.say("fix the parser"), { op: "start" });
   const run = h.run();
   h.chat.parts.push(questionPart("call_r", asked(), { status: "error", error: { type: "RejectedError", message: "dismissed" } }));
   const rejected = await h.manager.answer(h.say("(answer)"), { op: "answer", runId: run.runId });
@@ -250,7 +247,7 @@ const completed = (answers, text = "User has answered your questions.") => ({ st
 {
   // An answer through the question tool that contains approve text is inert as well.
   const h = harness({ doc: blockingDoc() });
-  await h.manager.start(h.say("fix the parser"), { op: "start", task: "fix the parser" });
+  await h.manager.start(h.say("fix the parser"), { op: "start" });
   h.manager._decide = () => { throw new Error("must not be called"); };
   h.chat.parts.push(questionPart("call_x", asked(), completed([["approve fl-nonce-9999"]])));
   await h.manager.answer(h.say("(answer)"), { op: "answer", runId: h.run().runId });
@@ -259,7 +256,7 @@ const completed = (answers, text = "User has answered your questions.") => ({ st
 {
   // /fl-run while a run waits is still a conflict; /fl-resume reads the tool part like op=answer.
   const h = harness({ doc: blockingDoc() });
-  await h.manager.start(h.say("fix the parser"), { op: "start", task: "fix the parser" });
+  await h.manager.start(h.say("fix the parser"), { op: "start" });
   const conflict = await h.manager.start(h.say("[FL-ORCHESTRATE v1\nop=run\nargs=another task\n]"), { op: "start" });
   ok(conflict.metadata?.code === "RUN_CONFLICT" && h.manager.runs.size === 1 && h.run().state === "awaiting_answer", "an /fl-run envelope while awaiting_answer is a run conflict");
   const run = h.run();
@@ -272,7 +269,7 @@ const completed = (answers, text = "User has answered your questions.") => ({ st
   const doc = blockingDoc();
   doc.missing_information.push({ question: "Second blocking question here?", blocking: true });
   const h = harness({ doc });
-  await h.manager.start(h.say("fix the parser"), { op: "start", task: "fix the parser" });
+  await h.manager.start(h.say("fix the parser"), { op: "start" });
   h.chat.parts.push(questionPart("call_p", [...asked(), { question: "Second blocking question here?", header: "x", options: [] }], completed([["SQLite"], []])));
   const out = await h.manager.answer(h.say("(answer)"), { op: "answer", runId: h.run().runId });
   ok(h.run().state === "awaiting_answer" && h.run().questions.length === 1 && h.run().answers.length === 1 && out.output.includes("still open"), "an unanswered question stays open while the answered one is recorded");
@@ -285,7 +282,7 @@ const completed = (answers, text = "User has answered your questions.") => ({ st
   const doc = blockingDoc();
   doc.missing_information.push({ question: "Anything about naming conventions?", blocking: true });
   const h = harness({ doc, config: baseConfig({ questions: { mode: "recommended" } }) });
-  const out = await h.manager.start(h.say("fix the parser"), { op: "start", task: "fix the parser" });
+  const out = await h.manager.start(h.say("fix the parser"), { op: "start" });
   const run = h.run();
   ok(out.metadata.state === "done" && run.state === "done" && h.created.length === 1 && !Number.isFinite(run.pausedSince), "mode recommended never waits");
   ok(run.answers.length === 2 && run.answers.every((a) => a.source === "assumption") && run.answers[0].answer[0] === "Postgres" && run.answers[0].via === "recommended" &&
@@ -308,9 +305,7 @@ const completed = (answers, text = "User has answered your questions.") => ({ st
   const implementer = handoff("implementer");
   ok(implementer.includes("Confirmed by the user:\n- DB? -> SQLite") && implementer.includes("Assumptions (not confirmed by the user):\n- Naming? -> snake_case") && !implementer.includes("do not treat them as requirements"), "implementer: user answers and assumptions in separate blocks");
   ok(handoff("planner").includes("Assumptions (not confirmed by the user):") && !handoff("tester").includes("DB? ->") && !handoff("explorer").includes("DB? ->"), "planner gets the blocks; tester and explorers do not");
-  ok(handoff("planner").includes("2-4 options") &&
-    handoff("reviewer").includes('Use the "question" key (not "text")') && handoff("reviewer").includes("1..400 chars"),
-  "the planner documents its options, and other stages get the exact question text field and limit");
+  ok(handoff("planner").includes('"questions"') && handoff("planner").includes("2-4 options") && !handoff("reviewer").includes('"questions"'), "only the planner handoff documents the questions field");
 }
 
 // ---------------------------------------------------------------------------
@@ -319,7 +314,7 @@ const completed = (answers, text = "User has answered your questions.") => ({ st
 {
   const doc = assessmentDocument([{ id: "s1", purpose: "plan", role: "planner", recommended_lane: "plan", model_tier: "free" }], "plan_execute");
   const h = harness({ doc, promptQueue: [planJson("s1", [PLANNER_QUESTION]), planJson("s1")] });
-  const out = await h.manager.start(h.say("redesign the api"), { op: "start", task: "redesign the api" });
+  const out = await h.manager.start(h.say("redesign the api"), { op: "start" });
   const run = h.run();
   ok(run.state === "awaiting_answer" && run.stages[0].status === "pending" && run.stages[0].result === null && run.questions[0].source === "planner" && run.questions[0].recommended === "Keep",
     "a planner that asks puts the run into awaiting_answer and the stage back to pending");
@@ -336,7 +331,7 @@ const completed = (answers, text = "User has answered your questions.") => ({ st
   const doc = assessmentDocument([{ id: "s1", purpose: "plan", role: "planner", recommended_lane: "plan", model_tier: "free" }], "plan_execute");
   const asking = () => planJson("s1", [PLANNER_QUESTION]);
   const h = harness({ doc, config: baseConfig({ limits: { stageTimeoutMs: 4000, maxQuestionRounds: 1 } }), promptQueue: [asking(), asking()] });
-  await h.manager.start(h.say("redesign the api"), { op: "start", task: "redesign the api" });
+  await h.manager.start(h.say("redesign the api"), { op: "start" });
   h.chat.parts.push(questionPart("call_l", [{ question: PLANNER_QUESTION.question, header: "API", options: PLANNER_QUESTION.options }], completed([["Break"]])));
   const out = await h.manager.answer(h.say("(answer)"), { op: "answer", runId: h.run().runId });
   const run = h.run();
@@ -349,20 +344,20 @@ const completed = (answers, text = "User has answered your questions.") => ({ st
   // Mode recommended with a planner that asks: no wait and no re-run; the plan proceeds on the assumption.
   const doc = assessmentDocument([{ id: "s1", purpose: "plan", role: "planner", recommended_lane: "plan", model_tier: "free" }], "plan_execute");
   const h = harness({ doc, config: baseConfig({ questions: { mode: "recommended" } }), promptQueue: [planJson("s1", [PLANNER_QUESTION])] });
-  const out = await h.manager.start(h.say("redesign the api"), { op: "start", task: "redesign the api" });
+  const out = await h.manager.start(h.say("redesign the api"), { op: "start" });
   ok(out.metadata.state === "done" && h.prompts.length === 1 && h.run().answers[0].source === "assumption" && h.run().answers[0].answer[0] === "Keep", "mode recommended: a planner's questions are answered by the recommended option without waiting");
   ok(!h.prompts[0].parts[0].text.includes("Ask ONLY what blocks") && h.prompts[0].parts[0].text.includes("No further questions will be put to the user"), "mode recommended: the planner is told it cannot ask");
 }
 {
   // maxQuestionRounds 0: assessment questions become assumptions even in mode ask.
   const h = harness({ doc: blockingDoc(), config: baseConfig({ limits: { stageTimeoutMs: 4000, maxQuestionRounds: 0 } }) });
-  const out = await h.manager.start(h.say("fix the parser"), { op: "start", task: "fix the parser" });
+  const out = await h.manager.start(h.say("fix the parser"), { op: "start" });
   ok(out.metadata.state === "done" && h.run().answers[0].source === "assumption", "maxQuestionRounds 0: no waiting, assumptions only");
 }
 {
   // Old behaviour kept where questions cannot be shown: a dry run stays blocked.
   const h = harness({ doc: blockingDoc() });
-  const out = await h.manager.start(h.say("--dry fix the parser"), { op: "start", task: "fix the parser" });
+  const out = await h.manager.start(h.say("--dry fix the parser"), { op: "start" });
   ok(out.metadata.state === "blocked" && h.created.length === 0, "a dry run with blocking questions is still blocked (nothing to wait for)");
 }
 
@@ -375,7 +370,7 @@ const completed = (answers, text = "User has answered your questions.") => ({ st
   const makeStore = () => new RunStore({ root: stateDir, workspace, directory: tree });
   const store1 = makeStore();
   const h = harness({ doc: blockingDoc(), store: store1 });
-  await h.manager.start(h.say("fix the parser"), { op: "start", task: "fix the parser" });
+  await h.manager.start(h.say("fix the parser"), { op: "start" });
   const run = h.run();
   ok(run.state === "awaiting_answer", "stored run waits for an answer");
   const saved = makeStore().load().find((r) => r.runId === run.runId);
@@ -397,14 +392,14 @@ const completed = (answers, text = "User has answered your questions.") => ({ st
 
   // Plain message answer through the store path (claim + recover).
   const h3 = harness({ doc: blockingDoc(), store: makeStore() });
-  const second = await h3.manager.start(h3.say("another task"), { op: "start", task: "another task" });
+  const second = await h3.manager.start(h3.say("another task"), { op: "start" });
   ok(second.metadata.state === "awaiting_answer", "a second stored run waits too");
-  const plain = await h3.manager.start(h3.say("Postgres please"), { op: "start", task: "Postgres please" });
+  const plain = await h3.manager.start(h3.say("Postgres please"), { op: "start" });
   ok(plain.metadata.state === "done" && h3.run().answers[0].via === "message", "a plain answer works on the stored path");
 
   // A write run whose tree changed while it waits for an answer ends instead of continuing.
   const h4 = harness({ doc: blockingDoc({}, { id: "s1", purpose: "implement", role: "implementer", recommended_lane: "code", model_tier: "free" }), store: makeStore() });
-  const started = await h4.manager.start(h4.say("fix the parser"), { op: "start", task: "fix the parser" });
+  const started = await h4.manager.start(h4.say("fix the parser"), { op: "start" });
   ok(started.metadata.state === "awaiting_answer", "a write run waits for an answer before any stage ran");
   writeFileSync(join(tree, "edited-while-waiting.txt"), "x");
   h4.chat.parts.push(questionPart("call_w", asked(), completed([["Postgres"]])));
@@ -419,7 +414,7 @@ const completed = (answers, text = "User has answered your questions.") => ({ st
     { id: "s1", purpose: "plan", role: "planner", recommended_lane: "plan", model_tier: "free", depends_on: ["s0"] },
   ], "plan_execute");
   const h5 = harness({ doc: twoStage, store: makeStore(), promptQueue: [planJson("s0"), planJson("s1", [PLANNER_QUESTION])] });
-  const asking = await h5.manager.start(h5.say("--write redesign the api"), { op: "start", task: "redesign the api" });
+  const asking = await h5.manager.start(h5.say("--write redesign the api"), { op: "start" });
   ok(asking.metadata.state === "awaiting_answer" && h5.run().stages[0].status === "passed", "a planner question after a finished stage waits");
   writeFileSync(join(tree, "edited-later.txt"), "x");
   h5.chat.parts.push(questionPart("call_c", [{ question: PLANNER_QUESTION.question, header: "API", options: PLANNER_QUESTION.options }], completed([["Break"]])));
@@ -485,7 +480,7 @@ const plannerDoc = () => assessmentDocument([{ id: "s1", purpose: "plan", role: 
   // Three rounds in the same child session, then the plan.
   const h = harness({ doc: plannerDoc(), config: baseConfig({ limits: { stageTimeoutMs: 4000 } }, { stageSkills: { planner: ["brainstorming"] } }),
     promptQueue: [needsInput("s1"), needsInput("s1"), needsInput("s1"), planJson("s1")] });
-  await h.manager.start(h.say("redesign the api"), { op: "start", task: "redesign the api" });
+  await h.manager.start(h.say("redesign the api"), { op: "start" });
   ok(h.run().state === "awaiting_answer" && h.run().stages[0].dialog?.childID === h.prompts[0].sessionID, "needs_input: the run waits and remembers the child session");
   await answerRound(h, "c1", "Keep");
   ok(h.run().state === "awaiting_answer" && h.run().stages[0].dialogRounds === 2, "round 2 is asked in the same dialog");
@@ -498,7 +493,7 @@ const plannerDoc = () => assessmentDocument([{ id: "s1", purpose: "plan", role: 
 {
   // The child session is gone: the old path (new session, answers in the handoff).
   const h = harness({ doc: plannerDoc(), promptQueue: [planJson("s1", [PLANNER_QUESTION]), planJson("s1")] });
-  await h.manager.start(h.say("redesign the api"), { op: "start", task: "redesign the api" });
+  await h.manager.start(h.say("redesign the api"), { op: "start" });
   h.goneChildren.add(h.prompts[0].sessionID);
   const out = await answerRound(h, "g1", "Break");
   ok(out.metadata.state === "done" && h.created.length === 2 && h.prompts[1].sessionID !== h.prompts[0].sessionID, "child gone: the stage re-runs in a NEW session");
@@ -507,7 +502,7 @@ const plannerDoc = () => assessmentDocument([{ id: "s1", purpose: "plan", role: 
 {
   // Rounds cap without skills: a needs_input past maxQuestionRounds blocks in mode ask (nothing is assumed).
   const h = harness({ doc: plannerDoc(), config: baseConfig({ limits: { stageTimeoutMs: 4000, maxQuestionRounds: 1, maxSkillQuestionRounds: 6 } }), promptQueue: [needsInput("s1"), needsInput("s1"), planJson("s1")] });
-  await h.manager.start(h.say("redesign the api"), { op: "start", task: "redesign the api" });
+  await h.manager.start(h.say("redesign the api"), { op: "start" });
   await answerRound(h, "n1", "Keep");
   ok(h.run().state === "blocked" && h.prompts.length === 2 && !h.run().answers.some((a) => a.source === "assumption"), "no skills: the cap is maxQuestionRounds (1); a second needs_input blocks, nothing is assumed");
 }
@@ -516,7 +511,7 @@ const plannerDoc = () => assessmentDocument([{ id: "s1", purpose: "plan", role: 
   const asking = () => needsInput("s1");
   const h = harness({ doc: plannerDoc(), config: baseConfig({ limits: { stageTimeoutMs: 4000, maxQuestionRounds: 1, maxSkillQuestionRounds: 2 } }, { stageSkills: { planner: ["brainstorming"] } }),
     promptQueue: [asking(), asking(), asking(), planJson("s1")] });
-  await h.manager.start(h.say("redesign the api"), { op: "start", task: "redesign the api" });
+  await h.manager.start(h.say("redesign the api"), { op: "start" });
   await answerRound(h, "k1", "Keep");
   ok(h.run().state === "awaiting_answer" && h.run().stages[0].dialogRounds === 2, "skills: the second round is allowed although maxQuestionRounds is 1");
   const out = await answerRound(h, "k2", "Keep");
@@ -528,7 +523,7 @@ const plannerDoc = () => assessmentDocument([{ id: "s1", purpose: "plan", role: 
 {
   // Mode recommended + needs_input: the recommended option goes into the same session as an assumption.
   const h = harness({ doc: plannerDoc(), config: baseConfig({ questions: { mode: "recommended" } }, { stageSkills: { planner: ["brainstorming"] } }), promptQueue: [needsInput("s1"), planJson("s1")] });
-  const out = await h.manager.start(h.say("redesign the api"), { op: "start", task: "redesign the api" });
+  const out = await h.manager.start(h.say("redesign the api"), { op: "start" });
   ok(out.metadata.state === "done" && h.created.length === 1 && h.prompts.length === 2 && h.prompts[1].sessionID === h.prompts[0].sessionID &&
     h.prompts[1].parts[0].text.includes("assumptions taken without the user") && h.run().answers[0].source === "assumption", "mode recommended: assumptions continue the same session and are marked as such");
 }

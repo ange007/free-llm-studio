@@ -291,8 +291,6 @@ def test_a_new_room_continues_the_branch_of_a_red_gate_whose_round_was_never_sen
     assert server.redispatch_base("q", TASK) is None, "a pending red-gate round is unverified work, not a bad end: the branch is continued"
     note = worktrees.red_gate_carry("q", TASK, BRANCH, worktrees._parked.load_rows(str(tmp_path / "run-snapshots")))
     assert "unverified, not rejected" in note and "tests/test_spec.py::test_delegation" in note, "the room is told what is red on the branch it carries on"
-    assert "run `pytest tests/test_spec.py`" in note and "a broad suite run does not stand for it" in note, \
-        "and the one command that proves it on its own head (studio-room-check-evidence, 2026-11-29)"
     assert worktrees.red_gate_carry("q", TASK, "task/q-other", worktrees._parked.load_rows(str(tmp_path / "run-snapshots"))) == ""
 
 

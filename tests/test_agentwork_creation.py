@@ -3,7 +3,6 @@ import types
 
 import pytest
 
-import rigconf
 from rigcore.common import agentwork, filestore
 from rigcore.panel import projectnew
 
@@ -17,12 +16,6 @@ def creator(tmp_path, monkeypatch):
     monkeypatch.setattr(projectnew._config, "goal_dir", lambda: str(goals))
     monkeypatch.setattr(projectnew._config, "rig_setting", lambda key, default: default)
     monkeypatch.setattr(projectnew._settings, "get", lambda key: 45)
-    conf = tmp_path / "rig.conf"                       # a new project starts on the task store, and the store-projects setting goes through this one
-    conf.write_text("", encoding="utf-8")
-    monkeypatch.setenv("RIG_CONF", str(conf))
-    monkeypatch.setattr(rigconf, "CONF", str(conf))
-    for key in ("RIG_TASKS_STORE_PROJECTS", "RIG_TASKS_HISTORY_PROJECTS"):
-        monkeypatch.delenv(key, raising=False)
     calls = []
     host = types.SimpleNamespace(record_project=lambda *a: calls.append(a))
     return root, goals, host, calls

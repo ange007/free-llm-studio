@@ -16,8 +16,6 @@ import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
 import rigcore.common.ladder as _ladder
 import rigcore.common.mergecode as _code
-import rigcore.common.taskfile as _taskfile
-import rigcore.common.taskstore as _taskstore
 from rigcore import git as _git
 import rigcore.merge.dirt as _dirt
 import rigcore.merge.finish as _finish
@@ -585,16 +583,14 @@ def apply_conflict_patch(cid, project, branch, entry, title):
             crlf_note = "лише реген. untracked-файли (CR-only)"
             dirty = []
     scratch = _squash.scratch_dir("cfapply", cid, project)
-    store = _taskfile.cut_over(canon)                        # design C5: a cut-over project's bookkeeping stays in the store
 
     def _prune_merge_worktree():
         _canvas.oh_post("/bash/execute_bash_command", {"command": _squash.prune_script(scratch), "timeout": 60})
 
     # Build away from the owner's tree: a scratch index of our own at the base's current head (`merge.squash`, no checkout), the patch
     # applied to it and NOT committed yet - the task lands as one squashed commit with its task file's move, as every merge does.
-    strip = (["docs/TASKS", "docs/plans/PLAN-%s*" % (_finish._task_file_slug_for(cid, project) or "")] if store else [])
     built = _canvas.oh_post("/bash/execute_bash_command",
-                            {"command": _squash.resolver_patch_script(canon, scratch, master_head_full, branch, patch, strip=strip), "timeout": 180}) or {}
+                            {"command": _squash.resolver_patch_script(canon, scratch, master_head_full, branch, patch), "timeout": 180}) or {}
     btext = str(built.get("stdout") or "") + str(built.get("stderr") or "")
     badd, applied, branch_head = "", False, ""
     for line in btext.splitlines():
@@ -636,16 +632,13 @@ def apply_conflict_patch(cid, project, branch, entry, title):
     text = _squash.message(task_slug or _policy.readable_subject(cid, branch, title), title, rooms, branch, branch_head, ref,
                            "%s; the conflict resolved by the resolver's patch" % why)
     move = []
-    outcome_fields = None
     if task_slug:
-        outcome_fields = {
+        outcome_text = _outcome.render_outcome_section({
             "how": "merged as one squashed commit (conflict resolved by patch); the room's commits are kept as %s" % ref,
             "target_branch": base_name, "rooms": [r[:8] for r in rooms], "diffstat": patch_diffstat,
             "review_verdict": row_now.get("review_verdict") or "", "reviewer": row_now.get("review_verdict_model") or "",
             "closing_note": row_now.get("outcome_note") or "",
-        }
-        outcome_text = _outcome.render_outcome_section(outcome_fields)
-    if task_slug and not store:                         # a cut-over project's close is a store commit (C5), not a move on the base
+        })
         move = _finish._task_close_move_commands(task_slug, _squash.IDENT, _squash.MERGED_LINE % task_slug, outcome_text,
                                                  _finish.parents_closed_by(task_slug, _squash.scratch_tree(scratch)), into='"$RIGMSG"')
     committed = _canvas.oh_post("/bash/execute_bash_command",
@@ -670,14 +663,6 @@ def apply_conflict_patch(cid, project, branch, entry, title):
     detail = "застосовано"
     if crlf_note:
         detail = "%s (%s)" % (detail, crlf_note)
-    if store and task_slug:                             # C5: merge and close are two ref updates; the store's is this one
-        close_sha, close_why = _taskstore.close_task(canon, project, task_slug, branch=branch, merge_sha=final_sha, cid=cid,
-                                                outcome=outcome_fields, base=base_name)
-        if not close_sha:
-            _common.log("merge:", "%s: the task %s merged, but its store close did not go: %s "
-                        "(the state model reads it as merged; the sweep closes it)" % (project, task_slug, close_why[:160]))
-        else:
-            _common.log("merge:", "%s: task %s closed in the store (%s)" % (project, task_slug, close_sha[:12]))
     # The patch has landed: nothing from here on may turn that into a failure the caller would retry.
     def _save_record():
         done_row = _records.recall_goal(cid) or {}

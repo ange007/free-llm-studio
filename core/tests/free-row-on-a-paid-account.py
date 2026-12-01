@@ -15,7 +15,6 @@ favoured one. Plain assertions, offline, every store in a scratch directory: `py
      the same words on a priced row of it still hold the account, and on a free row of an account that is free as a whole too
   6. `learn_429` names no provider: the words of a spent day band are the registry entry's data
 """
-import atexit
 import contextlib
 import importlib
 import importlib.machinery
@@ -35,7 +34,6 @@ sys.path[:0] = [os.path.join(ROOT, "lib"), os.path.join(ROOT, "litellm")]
 os.environ.setdefault("PROVIDER_REGISTRY", os.path.join(ROOT, "litellm", "providers-registry.json"))
 MODEL_PLAN_PATH = os.path.join(ROOT, "litellm", "model-plan")
 GATE = tempfile.mkdtemp(prefix="free-row-gate-")
-atexit.register(shutil.rmtree, GATE, ignore_errors=True)
 os.environ["QUOTA_GATE_DIR"] = GATE
 os.environ["QUOTA_GATE_HOLDS_FILE"] = os.path.join(GATE, "holds.json")
 os.environ["QUOTA_GATE_LIMITS_FILE"] = os.path.join(GATE, "model-limits.json")
@@ -145,7 +143,6 @@ def ids(chain):
 
 
 scratch = tempfile.mkdtemp(prefix="free-row-")
-atexit.register(shutil.rmtree, scratch, ignore_errors=True)
 try:
     module, live = load_model_plan(scratch)
     writer = importlib.import_module("modelplan.writer")

@@ -83,10 +83,6 @@ def plainly_writes_main_tree(payload):
                 path = hit.group(0)
                 if "/.worktrees/" not in path and "/docs/TASKS" not in path:
                     return True
-                # a project whose `.gitignore` holds `/docs/TASKS/` keeps its task files in the task store (C4 rule 3): its canonical
-                # copy is read-only for every room, so a room writing it is writing the main tree like any other path.
-                if "/.worktrees/" not in path and canvasroots.tasks_copy_closed(path):
-                    return True
         return False
 
     verb = str(args.get("command") or args.get("action") or "").lower()

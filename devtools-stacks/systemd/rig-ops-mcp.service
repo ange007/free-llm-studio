@@ -11,9 +11,8 @@ ExecStartPre=/usr/local/bin/rig-ops-mcp token
 ExecStart=/bin/sh -c 'exec bash "$(python3 /usr/local/lib/rigconf.py kit)/rig/mcp/run-rig-ops.sh" --http'
 EnvironmentFile=-/etc/rig-ops/token.env
 # The launcher runs `uv run --script`, and systemd's default PATH is a stranger to where a host
-# keeps uv (measured on the host that publishes the route: a root `uv` lives in /root/.local/bin,
-# and without it here the first start exited 127). A host whose uv sits elsewhere edits this one
-# line, not the launcher.
+# keeps uv (measured on CT 109: a root `uv` lives in /root/.local/bin, and without it here the
+# first start exited 127). A host whose uv sits elsewhere edits this one line, not the launcher.
 Environment=PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 Restart=always
 RestartSec=5

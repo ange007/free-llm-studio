@@ -40,7 +40,7 @@ def test_delete_keeps_snapshot_and_canvas_removal_in_one_critical_section(review
         finally:
             events.append("unlock")
             released.set()
-    def snapshot(*args, **kwargs):
+    def snapshot(*args):
         events.append("snapshot")
         if capture_fails:
             raise OSError("cannot save result")
@@ -68,46 +68,3 @@ def test_delete_keeps_snapshot_and_canvas_removal_in_one_critical_section(review
     assert released.wait(timeout=20), "the lease was never released"
     assert events == (["lock", "stop", "snapshot", "unlock"] if capture_fails else ["lock", "stop", "snapshot", "delete", "unlock"])
     assert result["ok"] is not capture_fails
-
-
-def test_ordinary_room_delete_preserves_terminal_record_on_retry(review_server_live, monkeypatch):
-    base, token, rs, tmp_path = review_server_live
-    work = importlib.import_module("rigcore.panel.agentwork")
-    store = tmp_path / "room-results"
-    monkeypatch.setattr(work, "store", lambda: str(store))
-    head, landing, parent = "a" * 40, "b" * 40, "c" * 32
-    evidence = {"command": "npm test", "requested_head": head, "verdict": "green", "steps": []}
-    goal = {"task": "sample-task", "projects": ["demo"], "inherit_of": parent,
-            "merged_head": head, "merged_commit": landing, "review_verdict": "ok",
-            "check_evidence": evidence}
-    monkeypatch.setattr(work.stores, "goal", lambda cid: dict(goal))
-    monkeypatch.setattr(rs, "canvas", lambda *a, **kw: dict(id=CID, execution_status="finished", tags={}))
-    monkeypatch.setattr(rs, "working_refusal", lambda *a, **kw: None)
-    monkeypatch.setattr(rs, "stop_room_before_removal", lambda *a, **kw: None)
-    monkeypatch.setattr(rs, "sweep_room_profiles", lambda *a: None)
-    monkeypatch.setattr(rs, "room_keys", None)
-    path = store / "results" / CID / "terminal.json"
-    observed = []
-
-    def delete(method, endpoint, **kw):
-        assert method == "delete" and endpoint == "/conversations/" + CID
-        observed.append(path.read_bytes() if path.exists() else b"")
-        return types.SimpleNamespace(status_code=204)
-
-    monkeypatch.setattr(work.canvas, "request", delete)
-    request = urllib.request.Request(base + "/api/dash/room", data=json.dumps(dict(action="delete", cid=CID)).encode(),
-                                     headers={"Content-Type": "application/json", "X-Panel-Token": token})
-    for _ in range(2):
-        with urllib.request.urlopen(request, timeout=20) as response:
-            assert json.load(response)["ok"]
-        goal.clear()  # simulate the source record going away after the first delete
-    assert len(observed) == 2 and observed[0] and observed[0] == observed[1]
-    terminal = json.loads(observed[0])
-    assert (terminal["cid"], terminal["projects"], terminal["task"], terminal["parent"]) == (CID, ["demo"], "sample-task", parent)
-    assert (terminal["final_head"], terminal["landing_sha"], terminal["review_verdict"]) == (head, landing, "ok")
-    assert terminal["check_evidence"] == evidence
-    captured = terminal["captured_at"]
-    assert work.work.prune_results(str(store), set(), 30, now=captured + 86400) == []
-    assert work.work.prune_results(str(store), {CID}, 30, now=captured + 31 * 86400) == []
-    assert work.work.prune_results(str(store), set(), 30, now=captured + 31 * 86400) == [CID]
-    assert not path.exists()

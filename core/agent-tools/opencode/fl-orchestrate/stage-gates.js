@@ -177,7 +177,7 @@ export const gateMethods = {
         problems.push("independent review has no native inspection evidence for every changed file");
       }
     }
-    if (role === "reviewer" || stage.requiredReview) {
+    if (role === "reviewer" || role === "debugger") {
       for (const f of result.findings ?? []) {
         if (f.severity === "critical") {
           problems.push(`reviewer critical finding: ${String(f.message).slice(0, 200)}`);

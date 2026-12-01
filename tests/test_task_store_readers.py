@@ -338,7 +338,6 @@ ROUTED = {
     "rig-core/rigcore/common/taskfile.py": ("$TREV",),
     "rig-core/rigcore/merge/policy.py": ("$TREV",),
     "rig-core/rigcore/gate/followups.py": ("$TREV",),
-    "rig-core/rigcore/git.py": ("TASKS_REF",),          # the room's seed script: the ref name comes from `taskfile`
     "rig-core/rigcore/state/inputs.py": (", sha,",),
     "host-scripts/overseer_facts.py": ("rev,",),
 }
@@ -355,14 +354,6 @@ NOT_READERS = {
     ("host-scripts/rig-mech-report", "the room's task file is in `docs/TASKS/done/`"): "prose of a docstring",
     ("rig-core/rigcore/merge/squash.py", "git ls-files -z -- docs/TASKS | git checkout-index"):
         "writes the task files of the merge's own scratch index out to move them, as the checkout it replaced did",
-    ("host-scripts/shared-checkout-write-watch", '"--", "docs/TASKS"'):
-        "the ignored-copy listing of a cut-over project (its own door, `tasks_copy_closed`, the design's own ignore question, step 8): files on "
-        "disk, no revision asked and no task text read. Measured 2026-11-29 on a scratch repo: `--ignored=matching` collapsed the copy to one "
-        "`!! docs/TASKS/` entry and never named the file a room edited in place, so the listing is `ls-files --others --ignored`",
-    ("host-scripts/rig-taskstore", '"add", "-f", "--", "docs/TASKS"'):
-        "the rollback's own force-add, which puts the store's copy back on the branch: a writer, the opposite of a reader",
-    ("rig-core/rigcore/git.py", 'cat-file -e \\"HEAD:docs/TASKS/$rig_task.md\\"'):
-        "the seed's idempotence test on the room's own branch: HEAD, not the store's revision - it asks whether the branch already tracks the file, never what the file holds",
 }
 # The readers of the design's G2 list, each of which must take its revision from the owner (the semantic tests above prove what they answer).
 G2_READERS = {

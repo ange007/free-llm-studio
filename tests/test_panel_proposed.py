@@ -5,12 +5,10 @@ no acceptance, an improvement task that names its parent in the title) and what 
 """
 import calendar
 import os
-import shutil
 import time
 
 import conftest  # noqa: F401  (puts rigcore on sys.path the way every other test does)
 from rigcore.panel import proposed as pp
-import rigcore.common.packspec as _ps
 
 NOW = calendar.timegm(time.strptime("2026-10-22 12:00:00", "%Y-%m-%d %H:%M:%S"))
 
@@ -114,90 +112,3 @@ def test_reading_writes_nothing(tmp_path):
     pp.read_all(str(tmp_path.parent), [tmp_path.name], NOW)
     assert (os.path.getmtime(path), sorted(os.listdir(str(tmp_path / "docs" / "TASKS" / "proposed")))) == before
     assert sorted(os.listdir(str(tmp_path))) == ["docs"]
-
-
-# A cold collection reads the installed toolchain manifests ONCE for the whole list, not once per row's check line
-# (`checkplan._pack_steps` re-read `packspec.installed()` per check line before: 15.4 s of the 23.9 s a 439-proposal
-# page took). `read_all` opens one `checkplan.packs_snapshot()`; measured here by counting `packspec.installed()`.
-# The readiness is unchanged (every row's `ready` equals the live, uncached `read_project`), lazy (no manifest read for
-# a collection of drafts that names no check), and fresh (a second collection reads the manifests again - nothing is cached).
-def _count_pack_reads(monkeypatch):
-    """Count `packspec.installed()` (cold collections: each re-reads every pack's manifest). One tag for every module that
-    reads the packs, so `checkplan` and `measure` both count the same read."""
-    counts = {"installed": 0}
-    real_installed = _ps.installed
-
-    def counting_installed(*args, **kwargs):
-        counts["installed"] += 1
-        return real_installed(*args, **kwargs)
-
-    monkeypatch.setattr(_ps, "installed", counting_installed)
-    return counts
-
-
-def _write_pack(dirpath, name):
-    """One declarative pack `name` with a suite `zeta` (a name no built-in runner has) - read by `read_pack`, so a
-    `proj-test <project> <name>:zeta` check that could not be planned resolves once the manifest exists."""
-    folder = os.path.join(dirpath, name)
-    os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, "pack.toml"), "w", encoding="utf-8") as handle:
-        handle.write('[pack]\nname = "%s"\nfamily = "zeta"\nversion = "1"\nrunner = ""\nbudget_mb = 512\n\n'
-                     '[suite.zeta]\ncmd = "zeta check"\n' % name)
-
-
-def test_one_collection_reads_the_toolchain_manifests_once_and_changes_no_verdict(tmp_path, monkeypatch):
-    projects = tmp_path / "projects"
-    tools = tmp_path / "toolchains"
-    os.makedirs(str(tools))
-    _put(projects / "demo", "demo-a.md", _task("id: demo-a\nproject: demo\nseverity: minor\nacceptance: ok\ncheck: npm test\n"))
-    _put(projects / "demo", "demo-b.md", _task("id: demo-b\nproject: demo\nseverity: minor\nacceptance: ok\ncheck: proj-test demo zeta1:zeta\n"))
-    _put(projects / "alpha", "alpha-a.md", _task("id: alpha-a\nproject: alpha\nseverity: minor\nacceptance: ok\ncheck: proj-test alpha zeta2:zeta\n"))
-    _put(projects / "draft", "draft-1.md", _task("id: draft-1\nproject: draft\nseverity: minor\nacceptance: ok\n"))       # names no check
-    counts = _count_pack_reads(monkeypatch)
-    monkeypatch.setenv("RIG_TOOLCHAINS", str(tools))
-
-    # lazy: a collection whose rows name no check reads no manifest at all
-    pp.read_all(str(projects), ["draft"], NOW)
-    assert counts["installed"] == 0, "a collection of check-less drafts reads no pack manifest"
-
-    # the same check-bearing rows of BOTH projects, read one project at a time with no collection (live packs): the uncached
-    # expected `ready` of every row, and the per-check-line re-reads that one cold collection collapses
-    expected = {}
-    for project in ("demo", "alpha"):
-        for row in pp.read_project(str(projects / project), project, NOW):
-            expected[project + "/" + row["id"]] = row["ready"]
-    loose = counts["installed"]
-    assert loose > 1, "without a collection every check line of every row re-reads the manifests"
-
-    # one cold collection over every project at once: the manifests are read a single time for the whole list - not once per
-    # check line, and not once per project
-    answer = pp.read_all(str(projects), ["demo", "alpha"], NOW)
-    assert counts["installed"] - loose == 1, "one cold collection for the whole list, not one per check line or per project"
-    assert [entry["project"] for entry in answer["projects"]] == ["demo", "alpha"]
-
-    # the snapshot is data only: every row's `ready` is exactly what the live, uncached read says of it - the codes, the
-    # details, the notes and the sentence in both languages
-    for entry in answer["projects"]:
-        for row in entry["tasks"]:
-            assert row["ready"] == expected[entry["project"] + "/" + row["id"]], (row["id"], row["ready"], expected[entry["project"] + "/" + row["id"]])
-
-
-def test_a_second_collection_reads_the_manifests_again(tmp_path, monkeypatch):
-    projects = tmp_path / "projects"
-    tools = tmp_path / "toolchains"
-    os.makedirs(str(tools))
-    _put(projects / "demo", "demo-b.md", _task("id: demo-b\nproject: demo\nseverity: minor\nacceptance: ok\ncheck: proj-test demo zeta1:zeta\n"))
-    counts = _count_pack_reads(monkeypatch)
-    monkeypatch.setenv("RIG_TOOLCHAINS", str(tools))
-
-    def answers(answer):
-        return " ".join(item["detail"].get("why", "") for entry in answer["projects"] for row in entry["tasks"] for item in row["ready"])
-
-    first = pp.read_all(str(projects), ["demo"], NOW)
-    assert "no pack suite zeta1:zeta" in answers(first), "a collection that starts with no such pack says so"
-    assert counts["installed"] == 1
-
-    _write_pack(str(tools), "zeta1")                                   # the manifest appears between the two collections
-    second = pp.read_all(str(projects), ["demo"], NOW)
-    assert "no pack suite zeta1:zeta" not in answers(second), "a new collection reads the manifests again: nothing is shared past it, nothing goes stale"
-    assert counts["installed"] == 2, "the second collection makes its own cold read (no cache is held across collections)"

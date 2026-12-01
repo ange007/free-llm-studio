@@ -61,14 +61,6 @@
         "headers": {
           "Authorization": "Bearer {env:MCP_HASS_TOKEN}"
         }
-      },
-      "rig-ops": {
-        "type": "remote",
-        "url": "{env:RIG_OPS_URL}",
-        "oauth": false,
-        "headers": {
-          "Authorization": "Bearer {env:RIG_OPS_TOKEN}"
-        }
       }
     }
   },
@@ -137,14 +129,7 @@
     "hass_media_player__HassMediaSearchAndPlay": "deny",
     "hass_todo__HassListAddItem": "deny",
     "hass_todo__HassListCompleteItem": "deny",
-    "hass_todo__HassListRemoveItem": "deny",
-    "rig_ops_*": "ask",
-    "rig_ops_rig_status": "allow",
-    "rig_ops_rooms": "allow",
-    "rig_ops_room": "allow",
-    "rig_ops_task_propose": "ask",
-    "rig_ops_task_hold": "ask",
-    "rig_ops_task_release": "ask"
+    "hass_todo__HassListRemoveItem": "deny"
   },
   "agent": {
     "fl-coordinator": {

@@ -5,10 +5,8 @@ scheme's default port, a trailing slash, the request suffix) is the host the reg
 Plain assertions, no pytest, no network: `python3 tests/view-endpoint.py`. The registry is a small one written to a temporary file (two providers on one
 host, three local runtimes on one address by port, a base built from a variable), and it declares what the shipped one declares (`endpoint`).
 """
-import atexit
 import json
 import os
-import shutil
 import sys
 import tempfile
 
@@ -27,7 +25,6 @@ REGISTRY = {"endpoint": SHIPPED["endpoint"], "providers": [
     {"id": "local_b", "prefix": "lmstudio/", "api_base": "http://127.0.0.1:1234/v1", "access": "local"},
     {"id": "delta", "api_base": "os.environ/DELTA_API_BASE", "env_derived": {"DELTA_API_BASE": "https://delta.example/accounts/{DELTA_ACCOUNT}/v1"}}]}
 TMP = tempfile.mkdtemp()
-atexit.register(shutil.rmtree, TMP, ignore_errors=True)
 with open(os.path.join(TMP, "providers-registry.json"), "w", encoding="utf-8") as handle:
     json.dump(REGISTRY, handle)
 os.environ["PROVIDER_REGISTRY"] = os.path.join(TMP, "providers-registry.json")

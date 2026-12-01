@@ -23,7 +23,6 @@ from rigcore import notify as _notify
 from rigcore import outcome as _outcome
 from rigcore import records as _records
 from rigcore import room as _room
-import rigcore.review.carryblock as _carryblock
 import rigcore.review.fixround as _revfixround
 
 
@@ -232,14 +231,7 @@ def red_gate_fix_round(parent, prow=None, reasons=None):
         if _refresh.reconcile_branch(parent, prow).get("state") != "marked":
             return False                                         # `merged`: the head moved, the gate measures again; else not now - the sweep asks again
         reasons = _cause.red_gate_reason(_records.recall_goal(parent) or prow) or reasons
-    fresh = _records.recall_goal(parent) or {}
-    note = red_gate_note(reasons)
-    # studio-room-check-evidence (2026-11-29): the round that answers the red gate also carries the targeted check that proves it on
-    # the new head, so a broad suite green never stands for the one line that was red (`review.carryblock`).
-    carried = _carryblock.acceptance_note(fresh)
-    if carried:
-        note += _common.NL + _common.NL + carried
-    if fresh.get("task_parked") or not _room.deliver_review(parent, prow["branch"], note):
+    if (_records.recall_goal(parent) or {}).get("task_parked") or not _room.deliver_review(parent, prow["branch"], red_gate_note(reasons)):
         return False
     def count(fresh):
         if not _reconcile_only(reasons):                         # a reconcile round is bounded by RECONCILE_ROUNDS, not the check budget

@@ -92,24 +92,7 @@ and the only place a role gets its address or its guest id. Readable from bash (
 from python (`import rigconf`); an environment variable of the same name wins, and without the file the
 scripts fall back to the values they were written with. Start from
 [`devtools-stacks/host-scripts/rig.conf.example`](devtools-stacks/host-scripts/rig.conf.example), which
-documents every key; `bootstrap.sh` (section 4) creates and extends the file on the devtools host. The
-mirror carries the **template** only — the live file holds one installation's addresses, keys and time
-zone, and `stacks-backup` refuses it by name.
-
-### What reads it, and what has to be beside it
-
-`import rigconf` needs two more files than the parser itself, because they are the parser's own imports:
-the Core's `lib/envfile.py` and `lib/filestore.py`. On a host that installs the rig for the first time
-none of the three are in place yet, so the order is: **`bootstrap.sh` lays the whole chain, then
-`oh-provision` reads the config through it.** That is why a public kit also carries a checkout of the
-Core beside the mirror — `core.pin` in this repository names the commit — and why `oh-provision` refuses
-with one sentence instead of guessing when the chain is not there.
-
-```bash
-git clone <core> core                 # beside devtools-stacks/, at the commit core.pin names
-git -C core checkout $(cut -d' ' -f2 core.pin)
-ls core/lib/envfile.py core/lib/filestore.py    # both must be there
-```
+documents every key; `bootstrap.sh` (section 4) creates and extends the file on the devtools host.
 
 | key | meaning |
 |---|---|
@@ -166,11 +149,6 @@ On a **fresh** machine `oh-provision` does not exist yet — it lives in the mir
 edit `stacks-backup` has not collected yet, and overwriting it would lose work. Those are skipped and
 named (`--force` if you really do mean to reset the host to the mirror).
 
-It puts three kinds of thing in place, in this order: the host scripts (their Python modules into
-`/usr/local/lib`), the config reader's chain — the mirror's `rigconf.py` plus the Core's `envfile.py`
-and `filestore.py`, so `oh-provision` can read `/etc/rig.conf` at all — and then the config file
-itself. Only after that does it run `oh-provision`'s dry run.
-
 Then the deployment itself:
 
 ```bash
@@ -181,36 +159,6 @@ oh-provision --apply    # do it
 Order inside: stacks from the mirror → host scripts → `/etc/openhands` → skills, sub-agents, hooks →
 systemd → `docker compose up -d --build` (`agent-canvas` first, because it serves the API the bridge
 needs) → `oh-apply-config` → `oh-verify-infra`.
-
-If `oh-provision` says it has no parser chain to read the config with, the Core beside the mirror is
-missing or at the wrong commit — nothing was changed; fix that first (section 3).
-
-### Installing somewhere other than `/usr/local`
-
-A rebuild drill, a test of a clean install and a container image all lay the rig into a root of their
-own. Three settings name that root, and nothing else about the run changes:
-
-| setting | default | what it names |
-|---|---|---|
-| `RIG_BIN` | `/usr/local/bin` | the executable host scripts |
-| `RIG_LIB` | `/usr/local/lib` | the Python host scripts and the parser chain |
-| `RIG_CONF` | `/etc/rig.conf` | the install config (`rigconf.py` reads the same name) |
-| `FREE_LLM_LIB` | `$RIG_LIB/free-llm` | the Core's own library directory |
-
-```bash
-ROOT=/tmp/empty-root
-RIG_CONF=$ROOT/etc/rig.conf RIG_LIB=$ROOT/usr/local/lib RIG_BIN=$ROOT/usr/local/bin \
-  ./bootstrap.sh --apply --root /path/to/projects
-RIG_CONF=$ROOT/etc/rig.conf RIG_LIB=$ROOT/usr/local/lib RIG_BIN=$ROOT/usr/local/bin \
-  /usr/local/bin/oh-provision
-```
-
-They name what the scripts, the parser chain and the config install into and read from — enough to prove
-a clean install from an empty system root with a dry run, which is where
-`tests/test_bootstrap_lays_the_parser_before_the_config_is_read.py` does exactly that. They do **not**
-move the rest of what a live host owns: an `--apply` still writes `/root/.openhands*`, `/etc/openhands`
-and the two `/usr/local/share` trees, so install a rig into a root of your own with the dry run, and
-onto the real host with `--apply`.
 
 With no mirror (a first rig rather than a restore), copy `/opt/stacks/*` and `/root/.openhands*/skills`
 from a working rig by hand, then `oh-apply-config` as usual.
@@ -969,8 +917,6 @@ distributed.
 ## 8. Files worth reading before you start
 
 - `devtools-stacks/host-scripts/rig.conf.example` — every install-config key, with its meaning.
-- `tests/test_bootstrap_lays_the_parser_before_the_config_is_read.py` — a clean install from an empty
-  system root, end to end: what the ordering of `bootstrap.sh` and `oh-provision` must be.
 - `docs/setup.md` — how it all works inside and why it is that way; every measurement the rules rest on.
 - `docs/models/providers.md`, `docs/models/models.md` — free providers, limits, which model for what.
 - `agent-rules.md` — the rules the agent works by, and why each appeared.

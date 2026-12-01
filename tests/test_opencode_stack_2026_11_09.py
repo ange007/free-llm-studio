@@ -42,45 +42,21 @@ def test_the_config_reaches_the_gateway_through_env_names_and_holds_no_secret():
 
 
 def test_the_compose_file_publishes_4096_and_mounts_the_projects_as_the_canvas_does():
-    import yaml
-
     text = open(os.path.join(STACK, "compose.yaml"), encoding="utf-8").read()
-    assert "- 4096:4096" in text and "env_file:" in text and "- .env" in text
-    # The bearer of the rig-ops server route is a 0600 file `rig-ops-mcp.service` mints, and it is the SECOND env_file so its
-    # RIG_OPS_TOKEN wins over the empty one rig-stack-env declares in `.env` (measured on the host that runs the route: the
-    # later env_file wins).
-    files = yaml.safe_load(text)["services"]["opencode"]["env_file"]
-    assert files[0] == ".env"
-    assert files[1]["path"] == "/etc/rig-ops/token.env"
-    # optional, not required: compose refuses to start on an env_file that is not there, so a host that runs this stack before
-    # the service has ever minted the file (or that does not publish the route at all) still comes up - with no bearer the
-    # rig-ops MCP client answers what it is: a route that was never minted.
-    assert files[1]["required"] is False
+    assert "- 4096:4096" in text and "env_file: .env" in text
     assert "${WORKSPACE_ROOT}:/workspace" in text and "${PROJECTS_ROOT}:${PROJECTS_ROOT}" in text and "opencode-data:/home/opencode" in text
 
 
 def test_rig_stack_env_plans_the_opencode_env_and_fixes_the_password_to_opencode(monkeypatch, tmp_path):
     mod = load(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rig-stack-env"), "rig_stack_env_oc")
-    # a bare checkout reads no rig.conf of the host's own, and the address the host derives is the documentation one: the plan is
-    # the host's fact, not this repository's rig, so nothing asserted below can depend on the machine the test runs on
-    monkeypatch.setenv("RIG_CONF", str(tmp_path / "no-rig.conf"))
-    monkeypatch.setattr(mod, "host_addr", lambda: "192.0.2.10")
     rows = {name: (how, value) for stack, name, how, value, _w in mod.plan() if stack == "opencode"}
     assert {n: h for n, (h, _v) in rows.items()} == {"FREE_LLM_URL": "fill", "WORKSPACE_ROOT": "fill", "PROJECTS_ROOT": "fill",
                                                      "OPENCODE_SERVER_PASSWORD": "fill", "FREE_LLM_KEY": "declare", "FREE_LLM_ASSESSMENT_TOKEN": "declare",
-                                                     "MCP_PROXMOX_TOKEN": "declare", "MCP_SERVER_TOKEN": "declare", "MCP_HASS_TOKEN": "declare",
-                                                     "RIG_OPS_TOKEN": "declare", "RIG_OPS_URL": "fill"}
+                                                     "MCP_PROXMOX_TOKEN": "declare", "MCP_SERVER_TOKEN": "declare", "MCP_HASS_TOKEN": "declare"}
     assert rows["OPENCODE_SERVER_PASSWORD"][1] == "opencode"        # a `fill` row: a host holding another (random) value is brought to it
     assert not mod.is_secret("OPENCODE_SERVER_PASSWORD") and mod.is_secret("FREE_LLM_KEY") and mod.is_secret("FREE_LLM_ASSESSMENT_TOKEN")
     assert mod.is_secret("SERVERKIT_PASSWORD") and mod.is_secret("TG_BOT_TOKEN")        # every other secret is still never printed
     assert all(mod.is_secret(n) and rows[n] == ("declare", "") for n in ("MCP_PROXMOX_TOKEN", "MCP_SERVER_TOKEN", "MCP_HASS_TOKEN"))      # the owner's bearers: never filled, never printed
-    # the rig-ops server route (rig-ops-mcp.service, no WSL): its bearer is the owner's (declared, never filled, never printed) and its URL
-    # is a fact this host derives, on the same shape as the other MCP endpoints
-    assert mod.is_secret("RIG_OPS_TOKEN") and rows["RIG_OPS_TOKEN"] == ("declare", "")
-    url = rows["RIG_OPS_URL"][1]
-    assert rows["RIG_OPS_URL"][0] == "fill" and url.endswith(":%d/mcp" % mod.RIG_OPS_PORT)
-    assert url == "http://192.0.2.10:%d/mcp" % mod.RIG_OPS_PORT        # rig.conf RIG_OPS_URL beats it, else the host's own address and the route port
-    assert url.startswith("http://") and "192.168." not in url and "127.0.0.1" not in url            # routable from inside a container, never the repo's own rig (no literal of it in the source: the address ratchet test holds that)
 
 
 def test_traefik_logs_in_for_the_browser_with_the_password_the_contract_fixes():
@@ -543,30 +519,16 @@ def test_the_profile_holds_no_secret_no_pc_path_and_no_provider_and_its_stage_sk
 def test_the_mcp_headers_are_env_names_only_and_the_permission_rules_are_the_pcs():
     conf = _base()
     servers = conf["mcp"]["servers"]
-    # The built-in console MCP of opencode.ai is carried disabled (2026-11-29, the server's 401 fix): the stack
-    # has no credential for it and every start logged a rejected mcp-auth call. It is the one entry with no
-    # header name to check and no oauth field - the rig servers stay as they were.
-    console = servers.pop("opencode_console")
-    assert console == {"type": "remote", "url": "https://opencode.ai/console/mcp", "disabled": True}
-    assert sorted(servers) == ["hass", "proxmox", "rig-ops", "server"]                       # rig-ops joins the PC's list: on the server it is an http route now (2026-11-29)
-    assert all(s["type"] == "remote" and s["oauth"] is False for s in servers.values())
-    for name in ("hass", "proxmox", "server"):
-        assert servers[name]["url"].startswith("http://"), name
-        for value in servers[name]["headers"].values():
+    assert sorted(servers) == ["hass", "proxmox", "server"]                       # rig-ops is a local wsl.exe command of the PC: not carried
+    assert all(s["type"] == "remote" and s["oauth"] is False and s["url"].startswith("http://") for s in servers.values())
+    for name, env in (("proxmox", "MCP_PROXMOX_TOKEN"), ("server", "MCP_SERVER_TOKEN"), ("hass", "MCP_HASS_TOKEN")):
+        assert servers[name]["headers"] == {"Authorization": "Bearer {env:%s}" % env}, name
+    for server in servers.values():
+        for value in server["headers"].values():
             assert re.fullmatch(r"(Bearer )?\{env:[A-Z][A-Z0-9_]*\}", value), "a header that is not an env name"
-    # rig-ops: an env name for the route itself (rig-stack-env writes the URL into the stack's .env) and the bearer of
-    # `/etc/rig-ops/token.env`, the one secret the server route asks for (never a literal in this file)
-    assert servers["rig-ops"]["url"] == "{env:RIG_OPS_URL}"
-    assert servers["rig-ops"]["headers"] == {"Authorization": "Bearer {env:RIG_OPS_TOKEN}"}
     permission = conf["permission"]
     assert permission["proxmox_*"] == "ask" and permission["server_*"] == "ask" and permission["hass_*"] == "ask"
     assert permission["proxmox_get_vms"] == "allow" and permission["proxmox_delete_vm"] == "deny" and permission["server_stack_logs"] == "allow"
-    # the rig-ops door of the server route: reads are allowed, writes ask first
-    assert permission["rig_ops_*"] == "ask"
-    for name in ("rig_ops_rig_status", "rig_ops_rooms", "rig_ops_room"):
-        assert permission[name] == "allow", name
-    for name in ("rig_ops_task_propose", "rig_ops_task_hold", "rig_ops_task_release"):
-        assert permission[name] == "ask", name
     assert set(permission.values()) == {"ask", "allow", "deny"}
 
 

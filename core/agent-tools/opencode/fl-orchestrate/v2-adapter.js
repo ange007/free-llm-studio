@@ -18,14 +18,6 @@ const hostFlags = (source, message) => ({
   ...(source?.ignored === true || message?.metadata?.ignored === true || message?.ignored === true ? { ignored: true } : {}),
 });
 
-// A named non-terminal finish: the model stopped mid-turn to call a tool or hit a limit, not to answer.
-const NON_TERMINAL_FINISH = new Set(["tool-calls", "length"]);
-// Both `finish` and `time.completed` are optional in the session-message schema, so either one alone confirms a
-// terminal step; a named non-terminal finish never does. An errored step is terminal by itself.
-const terminalStep = (message) => !NON_TERMINAL_FINISH.has(message.finish) &&
-  (message.finish === "stop" || Number.isFinite(message.time?.completed));
-const stepShape = (message) => `finish=${String(message.finish ?? "absent")}, completed=${Number.isFinite(message.time?.completed)}`;
-
 // The session's current agent from its context: the newest "agent-switched" message. null when it cannot be told.
 export function currentAgentOf(messages) {
   const list = Array.isArray(messages) ? messages : [];
@@ -75,27 +67,17 @@ function legacyParts(message, sessionID) {
 export function createStatusWatcher(client, { retryDelayMs = 1000, maxTries = 5 } = {}) {
   const watchers = new Map();
   const lost = new Map(); // handler -> onLost: told once when the stream is given up on
-  const tools = new Map(); // handler -> native tool activity callback
-  const toolEvents = new Map([
-    ["session.tool.called", "started"], ["session.tool.progress", "progressed"],
-    ["session.tool.success", "completed"], ["session.tool.failed", "failed"],
-  ]);
   let abort = null;
   const pump = async (signal) => {
     let tries = 0;
     while (tries < maxTries && !signal.aborted && watchers.size) {
       let delivered = false;
       try {
-        for await (const event of client.event.subscribe({ types: ["session.status", ...toolEvents.keys()], signal })) {
+        for await (const event of client.event.subscribe({ types: ["session.status"], signal })) {
           delivered = true;
           const id = event?.data?.sessionID;
           const handlers = typeof id === "string" ? watchers.get(id) : undefined;
-          if (handlers) for (const handler of [...handlers]) {
-            try {
-              if (event.type === "session.status") handler(event.data.status);
-              else if (toolEvents.has(event.type)) tools.get(handler)?.(toolEvents.get(event.type));
-            } catch { /* a handler never stops the stream */ }
-          }
+          if (handlers) for (const handler of [...handlers]) { try { handler(event.data.status); } catch { /* a handler never stops the stream */ } }
         }
       } catch { /* reconnect below */ }
       if (signal.aborted || !watchers.size) return;
@@ -107,18 +89,16 @@ export function createStatusWatcher(client, { retryDelayMs = 1000, maxTries = 5 
     abort = null;
     for (const set of watchers.values()) for (const handler of set) { const cb = lost.get(handler); lost.delete(handler); try { cb?.(); } catch { /* best effort */ } }
   };
-  return function watch(sessionID, handler, { onLost, onTool } = {}) {
+  return function watch(sessionID, handler, { onLost } = {}) {
     if (typeof client?.event?.subscribe !== "function" || typeof sessionID !== "string") return () => {};
     if (!watchers.has(sessionID)) watchers.set(sessionID, new Set());
     watchers.get(sessionID).add(handler);
     if (typeof onLost === "function") lost.set(handler, onLost);
-    if (typeof onTool === "function") tools.set(handler, onTool);
     if (!abort) { abort = new AbortController(); void pump(abort.signal); }
     return () => {
       const set = watchers.get(sessionID);
       set?.delete(handler);
       lost.delete(handler);
-      tools.delete(handler);
       if (set && !set.size) watchers.delete(sessionID);
       if (!watchers.size && abort) { abort.abort(); abort = null; }
     };
@@ -201,27 +181,16 @@ export function createV2RunnerAdapter(client, directory) {
             ...(input.parts?.some((part) => part.type === "file")
               ? { files: input.parts.filter((part) => part.type === "file").map((part) => ({ uri: part.url, mime: part.mime, name: part.filename })) }
               : {}),
-            // Each attempt (including a dialog reply) is a new user turn, not input to an in-flight model step.
-            delivery: "queue",
+            delivery: "steer",
           });
           const wait = client.experimental?.session?.wait ?? client.session.wait;
           if (typeof wait !== "function") throw new Error("OpenCode 2.x session wait API is unavailable");
           await wait.call(client.experimental?.session?.wait ? client.experimental.session : client.session, { sessionID: input.sessionID });
           const messages = await client.session.context({ sessionID: input.sessionID });
           const boundary = messages.findIndex((message) => message.id === user?.id);
-          const unconfirmed = (why) => new Error(`Child prompt completion unconfirmed: ${why}`);
-          if (boundary < 0 || messages[boundary].type !== "user") throw unconfirmed("the boundary user turn is missing from the session context");
-          const turn = messages.slice(boundary + 1);
-          if (turn.some((message) => message.type === "user" && !markedByHost(message))) throw unconfirmed("another user turn started inside this one");
-          const answer = turn.reverse().find((message) => message.type === "assistant" && !markedByHost(message));
-          if (!answer) throw unconfirmed("no assistant step in the turn");
-          // `finish` and `time.completed` are optional in the session-message schema, so neither may be
-          // required on its own: a provider that omits one must not turn every turn into "completion
-          // unconfirmed". A named non-terminal finish is never a result; otherwise either signal confirms the
-          // step. An errored step is terminal by itself and keeps its error for the caller to classify.
-          if (!answer.error && !terminalStep(answer)) {
-            throw unconfirmed(`no terminal signal (${stepShape(answer)})`);
-          }
+          if (boundary < 0) throw new Error("Child prompt message is missing from session context");
+          const answer = messages.slice(boundary + 1).reverse().find((message) => message.type === "assistant");
+          if (!answer) throw new Error("OpenCode 2.x child session completed without an assistant result");
           return {
             data: {
               info: { ...answer, parentID: user?.id, error: answer.error },

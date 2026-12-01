@@ -15,13 +15,12 @@
 # own data, requests/), ollama-watchdog (CT 110, out of scope), the model-watch-notify unit and its
 # script, litellm-usage-push, README.md and the dot-prefixed scratch scripts of that directory.
 
-# --- stdlib helpers that become core lib/ (filestore.py, envfile.py, pkginstall.py, release.py, and the hook plumbing env.py, notify.py)
+# --- stdlib helpers that become core lib/ (filestore.py, envfile.py, pkginstall.py, and the hook plumbing env.py, notify.py)
 core/lib/envfile.py
 core/lib/pkginstall.py
 core/lib/filestore.py
 core/lib/env.py
 core/lib/notify.py
-core/lib/release.py
 
 # --- gateway code, tools, data and the units that sit beside them: devtools-stacks/litellm/
 core/litellm/allowance-rename

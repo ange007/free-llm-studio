@@ -6,10 +6,8 @@ never filed).
 Plain assertions, no pytest, no network: `python3 tests/provider-map-identity.py`. The registry is a small one written to a temporary file (a provider with
 its own prefix, two providers behind the generic prefix, two plans of one vendor on one host with an owner, a base built from a variable).
 """
-import atexit
 import json
 import os
-import shutil
 import sys
 import tempfile
 
@@ -27,7 +25,6 @@ REGISTRY = {"endpoint": SHIPPED["endpoint"], "providers": [
     {"id": "gamma", "prefix": "openai", "api_base": "https://shared.example/two/v1"},
     {"id": "delta", "prefix": "openai", "api_base": "os.environ/DELTA_API_BASE", "env_derived": {"DELTA_API_BASE": "https://delta.example/accounts/{DELTA_ACCOUNT}/v1"}}]}
 TMP = tempfile.mkdtemp()
-atexit.register(shutil.rmtree, TMP, ignore_errors=True)
 with open(os.path.join(TMP, "providers-registry.json"), "w", encoding="utf-8") as handle:
     json.dump(REGISTRY, handle)
 os.environ["PROVIDER_REGISTRY"] = os.path.join(TMP, "providers-registry.json")

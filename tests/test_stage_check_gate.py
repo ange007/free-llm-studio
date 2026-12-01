@@ -166,34 +166,6 @@ def test_a_task_without_check_is_not_measured_and_nothing_is_written(bridge):
     assert m.check_gate("nochk-1", row) == (True, "")
 
 
-@pytest.mark.parametrize("answer,state,exit_code,tested", [
-    ({"exit_code": 0, "output": "Tests 3 passed", "tested_head": "a" * 40}, "green", 0, "a" * 40),
-    ({"exit_code": 1, "output": "Tests 1 failed", "tested_head": "a" * 40}, "red", 1, "a" * 40),
-    ({"exit_code": 127, "output": "sh: 1: vitest: not found", "tested_head": "a" * 40}, "unmeasured", 127, "a" * 40),
-    ({"exit_code": None, "output": "DENIED: unknown app"}, "unmeasured", None, ""),
-    ({"exit_code": 0, "output": "Tests 3 passed", "tested_head": "b" * 40}, "unmeasured", 0, "b" * 40),
-    ({"exit_code": 0, "output": "Tests 3 passed"}, "unmeasured", 0, ""),
-])
-def test_declared_check_retains_runner_exit_and_exact_tested_head(bridge, answer, state, exit_code, tested):
-    m = bridge.module
-    cid, head = "evidence-1", "a" * 40
-    command = "npx vitest run tests/example.test.ts"
-    task = "---\ncheck: %s\n---\n" % command
-    _room(bridge, cid, task, head=head)
-    m.sk_call = _Sk(answer)
-
-    green, _ = m.check_gate_run(cid)
-    row = m.recall_goal(cid)
-    assert row.get("check_evidence") == {
-        "command": command, "requested_head": head, "verdict": state,
-        "steps": [{"command": command, "tested_head": tested, "exit": exit_code, "verdict": state}],
-    }
-    if tested != "b" * 40 and exit_code == 0 and not tested:
-        assert green is True  # legacy runner remains usable by the existing merge gate
-    else:
-        assert green is {"green": True, "red": False, "unmeasured": None}[state]
-
-
 def test_a_green_check_is_recorded_on_the_goal_record_with_its_head(bridge):
     m = bridge.module
     _room(bridge, "green-1", PIE_STAGE)
@@ -375,7 +347,8 @@ def test_a_stage_0_check_that_runs_and_reports_a_red_test_is_acceptable(bridge):
     assert "check_expect" not in m.recall_goal("s1-red")
 
 
-@pytest.mark.parametrize("name,answer", [("nofiles", NO_TEST_FILES), ("silent", EXITS_ZERO_SAYS_NOTHING)])
+@pytest.mark.parametrize("name,answer", [("nofiles", NO_TEST_FILES), ("missing", RUNNER_MISSING),
+                                         ("silent", EXITS_ZERO_SAYS_NOTHING)])
 def test_a_stage_0_check_that_did_not_run_a_test_is_still_red(bridge, name, answer):
     m = bridge.module
     _room(bridge, "s0-" + name, STAGE0, task="poster-gen-01-s0-make-the-check")
@@ -385,16 +358,6 @@ def test_a_stage_0_check_that_did_not_run_a_test_is_still_red(bridge, name, answ
     row = m.recall_goal("s0-" + name)
     assert row["check_state"] == "red" and row["check_green"] is False
     assert m.check_gate("s0-" + name, row)[0] is False
-
-
-def test_unavailable_runner_does_not_count_as_a_stage_0_test_failure(bridge):
-    m = bridge.module
-    _room(bridge, "s0-missing", STAGE0, task="poster-gen-01-s0-make-the-check")
-    m.sk_call = _Sk(RUNNER_MISSING)
-    assert m.check_gate_run("s0-missing")[0] is None
-    row = m.recall_goal("s0-missing")
-    assert row["check_state"] == "unmeasured" and "check_green" not in row
-    assert m.check_gate("s0-missing", row)[0] is False
 
 
 # Output of each runner when the new test does NOT load, and when it loads and fails by an assertion.
@@ -641,7 +604,7 @@ def _retired(m, restore_ok):
     m.room_tree_retired = lambda c, r=None: "room retired: its own tree is gone" if flag["gone"] else ""
     m.task_home = lambda c, r=None: "/workspace/.worktrees/%s/pie-js" % c
 
-    def restore(home, projects, branch, task=""):
+    def restore(home, projects, branch):
         flag["restores"] += 1
         if restore_ok:
             flag["gone"] = False

@@ -16,19 +16,16 @@ timeouts of that head 335 -> 19 in 7 days, its 24 h `broken` 148 -> 1).
   3. a 429 is a rate signal: no failing mark (only timeout classes, empty and hung answers are failures there), no blame and no rest in model-health
      (`throttled` is not a blamed kind; a stamped 429 link is not counted at all)
 """
-import atexit
 import importlib.machinery
 import importlib.util
 import os
 import re
-import shutil
 import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 WORK = tempfile.mkdtemp(prefix="own-cuts-")
-atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 os.environ["LITELLM_CONFIG"] = os.path.join(WORK, "config.yaml")
 os.environ["FREE_LLM_ETC"] = WORK
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")

@@ -47,8 +47,7 @@ class World:
         core_sha = core_git("rev-parse", "HEAD")[1].strip()
         self.root, self.git = make_repo(tmp_path, "studio", {
             "release.toml": STUDIO, "CHANGELOG.md": "# Changelog\n\n## Unreleased\n\n- the first change\n", "migrations/.gitkeep": "",
-            "tests/two-version/test_x.py": "", "tests/mutation/test_x.py": "",
-            "core/release.toml": CORE, "core.pin": "commit %s\ntree %s\nsubject core: pin\n" % (core_sha, "0" * 40)})
+            "tests/two-version/test_x.py": "", "core/release.toml": CORE, "core.pin": "commit %s\ntree %s\nsubject core: pin\n" % (core_sha, "0" * 40)})
         subprocess.run(["git", "init", "-q", "--bare", str(tmp_path / "mirror.git")], env=self.env, check=True)
         self.git("remote", "add", "origin", str(tmp_path / "mirror.git"))
         self.plan, self.calls = dict(PLAN_OK), []
@@ -101,16 +100,7 @@ def test_a_ready_tree_passes_every_check_and_a_dry_run_changes_nothing(world):
     assert world.calls[0][3:5] == ["--from", "installed"]
 
 
-def test_a_cut_commits_signs_verifies_and_pushes_the_tag_to_the_mirror_only(world, tmp_path, monkeypatch):
-    run_git = world.git
-    pushes = []
-
-    def record_git(*args, **kwargs):
-        if args[0] == "push":
-            pushes.append(args[1:])
-        return run_git(*args, **kwargs)
-
-    monkeypatch.setattr(world, "git", record_git)
+def test_a_cut_commits_signs_verifies_and_pushes_the_tag_to_the_mirror_only(world, tmp_path):
     code, lines = world.cut("minor")
     assert code == 0, lines
     assert world.git("log", "-1", "--format=%s")[1].strip() == "release 0.1.0"
@@ -122,8 +112,7 @@ def test_a_cut_commits_signs_verifies_and_pushes_the_tag_to_the_mirror_only(worl
     assert "- the first change" in world.git("tag", "-l", "--format=%(contents)", "v0.1.0")[1]
     mirror = lib.run_git(tmp_path / "mirror.git", world.env)
     assert lib.tag_commits(mirror) == {"v0.1.0": verdict["sha"]}
-    assert pushes == [("origin", "refs/tags/v0.1.0:refs/tags/v0.1.0")]
-    assert not any(os.path.basename(argv[0]) == "gh" for argv in world.calls)
+    assert not any("github" in " ".join(c) for c in world.calls)
 
 
 def test_the_next_cut_is_the_next_number_and_reads_the_previous_tag_as_its_base(world):
@@ -210,41 +199,6 @@ def test_a_release_without_the_two_version_test_is_refused(world):
     world.git("commit", "-q", "-m", "drop it")
     world.ready()
     refused(world, "the two-version test (tests/two-version/, design step s4) does not exist")
-
-
-def test_a_release_without_the_producer_mutation_test_is_refused(world):
-    world.git("rm", "-q", "-r", "tests/mutation")
-    world.git("commit", "-q", "-m", "drop it")
-    world.ready()
-    refused(world, "the producer-mutation test (tests/mutation/, design step s4) does not exist")
-
-
-def test_each_release_only_suite_is_run_in_a_slot_of_its_own_with_the_one_frozen_pair(world):
-    """Both suites read the same pair, each under its own option names - a pytest session refuses two
-    suites that both declare `--two-version-prev` - and each in a slot of its own: two conftest.py files
-    reach their test modules through one shared stem name, so one pytest process over both suites would
-    let the second suite's conftest stand in for the first one's."""
-    assert world.cut("minor", dry_run=True)[0] == 0
-    head = world.git("rev-parse", "HEAD")[1].strip()
-    slots = [c for c in world.calls if os.path.basename(c[0]) == "slot-test"]
-    assert [c[1:3] for c in slots] == [["two-version", "tests/two-version"],
-                                       ["two-version", "tests/mutation"]], slots
-    assert slots[0][3:] == ["--two-version-prev", head, "--two-version-bootstrap", "--two-version-cand", head]
-    assert slots[1][3:] == ["--mutation-prev", head, "--mutation-bootstrap", "--mutation-cand", head]
-
-
-def test_a_producer_mutation_suite_that_does_not_run_green_refuses_the_cut(world):
-    plain = world.run
-
-    def run(argv, cwd=None, input=None):
-        if argv[1:2] == ["two-version"] and argv[2:3] == ["tests/mutation"]:
-            world.calls.append(argv)
-            return 1, "the watch-report reader did not fail closed after its write-gone producer ran\n"
-        return plain(argv, cwd, input)
-
-    world.run = run
-    refused(world, "the producer-mutation test failed (bootstrap pair)")
-    refused(world, "the watch-report reader did not fail closed")
 
 
 def test_an_engine_the_previous_tag_cannot_read_and_an_unannounced_level_change_are_refused(world):

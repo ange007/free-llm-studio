@@ -167,18 +167,11 @@ const check = (v) => { const errors = []; validateVerification(v, errors); retur
   ok(!/chose these tests itself/.test(fromPlan) && !/NO tests/.test(fromPlan), "handoff: a planner-defined verification adds no extra reviewer text");
 
   // narrow-tests rule: planner names narrow commands, tester runs exactly them, reviewer judges the selection
-  ok(/Test only what the change touches/.test(pl) && /authorized release candidate/.test(pl) && /report the result as unknown/.test(pl), "narrow: planner reserves broad runs for release and reports interrupted tests honestly");
+  ok(/Test only what the change touches/.test(pl) && /Name the whole suite only when the change is global/.test(pl) && /global change:/.test(pl), "narrow: planner is told to name narrow tests, the whole suite only for a global change with a reason");
   ok(/Test only what the change touches/.test(direct), "narrow: an implementer without a plan gets the same rule");
   ok(/Do not widen the set to the whole suite/.test(th) && /Every one needs exit code 0/.test(th), "narrow: tester runs exactly the planned set, not wider");
-  ok(/changed behavior, direct callers and quick project checks/.test(th2), "narrow: a tester without planned commands picks narrow checks");
-  ok(/checks cover the actual change/.test(rh) && /one review/.test(rh), "narrow: reviewer checks coverage and groups blockers");
-
-  // regression rule: the planner, both implementer paths and the reviewer carry it; the tester runs commands and does not
-  ok(/Name the concrete regression/.test(pl) && /assert log text only when it is part of the contract/.test(pl), "regression: the planner prompt carries the regression rule, its head and tail pinned");
-  ok(/Name the concrete regression/.test(ih), "regression: an implementer with a plan carries the regression rule");
-  ok(/Name the concrete regression/.test(direct), "regression: an implementer without a plan carries the regression rule");
-  ok(/Name the concrete regression/.test(rh), "regression: the reviewer prompt carries the regression rule");
-  ok(!/Name the concrete regression/.test(th), "regression: the tester gets the planned commands, not the regression prose");
+  ok(/not the whole suite unless the change is global/.test(th2), "narrow: a tester without planned commands picks narrow checks");
+  ok(/right tests were run/.test(rh) && /an unrun whole suite is not/.test(rh), "narrow: reviewer judges whether the right tests ran, not for a full run");
 
   // trivial-review skip needs plan commands with native exit 0
   // The commands must come from the PLANNER; `from` "implementer" gives them to the implementer (self-named) instead.

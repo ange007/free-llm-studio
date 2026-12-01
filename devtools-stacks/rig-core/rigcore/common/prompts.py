@@ -12,8 +12,7 @@ import rigcore.common.checkplan as _plan
 import rigcore.common.measurement as _measurement
 import rigcore.common.taxonomy as _taxonomy
 
-PLAN_DIR = "docs/TASKS/plans"       # C1: room plans live in the task store beside the task files (`docs/plans/PLAN-<task>.md` until a project is cut over)
-LEGACY_PLAN_DIR = "docs/plans"      # where a branch tracked its room plans before that move: a plan a room wrote there is still the room's own plan
+PLAN_DIR = "docs/plans"
 # The outcome tool a room is told to call. `rigcore.outcome` owns the schema and reads this name.
 OUTCOME_TOOL_NAME = "submit_task_outcome_v2"
 # A heir's tree key is not known when its first message is written; `dispatch.start_conversation`
@@ -96,17 +95,6 @@ def plan_path(task):
     """Where a room keeps its plan: never the project root, which the hygiene gate flags."""
     slug = re.sub(r"[^A-Za-z0-9._-]+", "-", str(task or "").strip()).strip("-") or "task"
     return "%s/PLAN-%s.md" % (PLAN_DIR, slug)
-
-
-def is_plan_dir(rel):
-    """Whether `rel` is a room's plan file: under `PLAN_DIR`, or under `LEGACY_PLAN_DIR` the branch kept before the move.
-
-    A text a room is TOLD where to write names `PLAN_DIR` alone (`plan_path`); what a room already wrote under the old
-    place stays its own plan - hygiene does not send it back as junk and the round guard never judges it outside the task
-    (2026-11-30: with `PLAN_DIR` moved to the store, a strict `startswith(PLAN_DIR)` flagged the recorded plan of room
-    713eb073, a path the rig itself prescribed, as outside the task)."""
-    rel = "/".join(p for p in str(rel or "").replace("\\", "/").split("/") if p)
-    return rel.startswith(PLAN_DIR + "/") or rel.startswith(LEGACY_PLAN_DIR + "/")
 
 
 def _flat(text, limit):
@@ -367,6 +355,6 @@ def dependency_item(what):
             % _flat(what, 200).rstrip("."))
 
 
-__all__ = ["ACCEPTANCE_CHARS", "TIDY_RULE", "REPORT_FINISH", "REPORT_FIRST_RULE", "WORKER_FINISH", "WORKER_FIRST_RULE", "worker_finish", "worker_first_rule", "CARRIED_TEST_RULE", "CONSUMERS_RULE_GATED", "CONSUMERS_RULE_PENDING", "CONSUMERS_REVIEW_GATED", "CONSUMERS_REVIEW_PENDING", "consumers_gated", "consumers_review_rule", "consumers_rule", "MEASURE_RULE", "STAGE0_RULE", "OUTCOME_TOOL_NAME", "PLAN_DIR", "LEGACY_PLAN_DIR", "TASK_TEXT_CHARS", "WORKTREE_SLOT", "call_text",
+__all__ = ["ACCEPTANCE_CHARS", "TIDY_RULE", "REPORT_FINISH", "REPORT_FIRST_RULE", "WORKER_FINISH", "WORKER_FIRST_RULE", "worker_finish", "worker_first_rule", "CARRIED_TEST_RULE", "CONSUMERS_RULE_GATED", "CONSUMERS_RULE_PENDING", "CONSUMERS_REVIEW_GATED", "CONSUMERS_REVIEW_PENDING", "consumers_gated", "consumers_review_rule", "consumers_rule", "MEASURE_RULE", "STAGE0_RULE", "OUTCOME_TOOL_NAME", "PLAN_DIR", "TASK_TEXT_CHARS", "WORKTREE_SLOT", "call_text",
            "check_calls", "check_tools", "deleted_test_item", "dependency_item", "done_when", "finding_item",
-           "fix_round_goal", "hygiene_item", "is_plan_dir", "numbered", "plan_path", "task_block"]
+           "fix_round_goal", "hygiene_item", "numbered", "plan_path", "task_block"]

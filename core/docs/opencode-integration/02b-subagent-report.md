@@ -31,7 +31,7 @@
 - `%USERPROFILE%\.config\opencode\plugins\fl-orchestrate\index.js` — точка входу: `ID = "fl-orchestrate"`, default-export `{ server }`, валідація конфіга, один інструмент `fl_orchestrate` (ops `start`/`resume`), `serverAuthHeaders()` (дзеркалить `OPENCODE_SERVER_PASSWORD`), `dispose`.
 - `...\fl-orchestrate\runner.js` — RunManager: run-записи `${workspaceIdentity}|${sessionID}|${rootMessageID}`; DAG stage-ів; ≤ `parallelReadStages` read-only паралельних stage; один managed writer; quality gate; technical fallback (≤ 1 підтверджена free-альтернатива на stage); premium — лише структурований handoff і стан `awaiting_premium`, dispatch premium НІКОЛИ; cancel → abort дітей; sweep завершених записів (30 хв).
 - `...\fl-orchestrate\contracts.js` — envelope (start/resume), валідація конфіга, capability snapshot (свіжість, floor: `toolCall`/`contextTokens≥8192`/`outputTokens≥2048`), stage-result, `extractFinalJson` (один parse без LLM-repair), ліміти.
-- `...\fl-orchestrate\assessment.js` — HTTP-клієнт до Task Assessment: ліміти (task ≤ 8000 симв., body ≤ 16 KiB); надмірний brief відхиляється до надсилання, при переповненні опускається context (`contextOmitted`), задача не обрізається; single-flight, TTL-кеш, деградація `ASSESSMENT_UNAVAILABLE` (без LLM-замінника — лише чесний блок).
+- `...\fl-orchestrate\assessment.js` — HTTP-клієнт до Task Assessment: ліміти (task ≤ 8000 симв., body ≤ 16 KiB + `taskTruncated`), single-flight, TTL-кеш, деградація `ASSESSMENT_UNAVAILABLE` (без LLM-замінника — лише чесний блок).
 - `...\fl-orchestrate\package.json` — `type: module`, main `index.js`.
 
 Створено (тести, офлайн; fail → non-zero exit):

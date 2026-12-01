@@ -50,8 +50,7 @@ def tree(tmp_path, monkeypatch):
     import rigcore.gate.tree as T
     seen = {"ensure": [], "answer": (True, "")}
     monkeypatch.setattr(T._room, "guard_missing", lambda cid: "")
-    monkeypatch.setattr(T._git, "ensure_task_tree",
-                        lambda home, projects, branch, task="": seen["ensure"].append((branch, task)) or seen["answer"])
+    monkeypatch.setattr(T._git, "ensure_task_tree", lambda home, projects, branch: seen["ensure"].append(branch) or seen["answer"])
     monkeypatch.setattr(T._git, "task_home", lambda cid, row=None: "/workspace/.worktrees/r/demo")
     monkeypatch.setattr(T._notify, "card_note", lambda cid, text, keyboard=None: None)
     return T, bridge.module, seen
@@ -81,7 +80,7 @@ def test_an_operator_resume_skips_the_card_reading_but_not_the_tree(tree):
     T, b, seen = tree
     b.save_goal("m2", _row(merged=True))
     assert T.room_may_run("m2", operator=True) == (True, "")        # the tree is repairable: it is their call
-    assert seen["ensure"] == [("task/x", "")], "the repair carries the task the room is on: a cut-over project's tree is seeded from the store"
+    assert seen["ensure"] == ["task/x"]
     seen["ensure"].clear()
     seen["answer"] = (False, "tree gone and the branch with it")
     ok, why = T.room_may_run("m2", operator=True)

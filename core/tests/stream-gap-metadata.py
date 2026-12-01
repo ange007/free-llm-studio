@@ -8,10 +8,8 @@ calls over 60 s had a normal first token and then ran under 15 tokens a second).
   2. a stream that ends with no answer says so; a counting error never reaches the request; the stream still ends with StopAsyncIteration
 """
 import asyncio
-import atexit
 import importlib
 import os
-import shutil
 import sys
 import tempfile
 import time
@@ -20,7 +18,6 @@ import types
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 WORK = tempfile.mkdtemp(prefix="stream-gap-")
-atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 os.environ["LITELLM_CONFIG"] = os.path.join(WORK, "config.yaml")
 os.environ["FREE_LLM_ETC"] = WORK
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")

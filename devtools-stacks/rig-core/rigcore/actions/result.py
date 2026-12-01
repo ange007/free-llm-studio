@@ -30,7 +30,6 @@ import rigcore.common.text as _text
 GREEN, RED, UNMEASURED, UNREACHABLE = "green", "red", "unmeasured", "unreachable"
 DENIED = "DENIED:"                     # what sk-run prints, as a line of its own, when it refuses before running
 _RED_WORDS = ("failed", "failures", "failure", "errors", "error")
-_COMMAND_MISSING = re.compile(r"(?m)^(?:/bin/)?(?:ba)?sh: (?:\d+: )?[\w./-]+: (?:command )?not found\s*$")
 _TESTRUNNER = _parsers.TESTRUNNER
 FAILURES_CAP = _TESTRUNNER.FAILURES_CAP
 excerpt = _TESTRUNNER.excerpt                   # the one picker of failing lines of a runner's text (vitest, jest, Playwright, phpunit)
@@ -180,10 +179,6 @@ def interpret(got, label="", tool="", unreachable=""):
                     else _i18n.t("actions.result.no_exit"))
     shaped = shape(said, code)
     out.update(exit=int(code), counts=shaped["counts"], excerpt=shaped["excerpt"], why="")
-    missing = _COMMAND_MISSING.search(said)
-    if int(code) != 0 and not out["counts"]["reported"] and missing:
-        return dict(out, state=UNMEASURED, why="runner_missing",
-                    line=_i18n.t("actions.result.not_started", error=missing[0].strip()[:160]))
     if int(code) != 0:
         return dict(out, state=RED, line=_i18n.t("actions.result.red_code", label=label[:100], code=code))
     return dict(out, state=GREEN, line="")

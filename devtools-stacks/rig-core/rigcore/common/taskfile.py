@@ -650,23 +650,7 @@ def with_plan(text, plan):
 # reference `refs/rig/tasks` of its own repository (`rigcore.common.taskstore` is the one writer) instead of on the base branch. THIS module
 # owns "which revision does a reader ask": `place_rev` (where is the task NOW) and `history_rev` (when did the file move). Every reader that
 # asks git for a task file takes the revision from here, so the cut-over of one project changes one function, not a dozen readers.
-#
-# HOW a project says it is on the store has TWO doors and ONE reader, and no project ever has both, so there is nothing to keep in step:
-#   * the project's OWN declaration: `.freellm/taskstore`, a TRACKED file whose first line is the word `store` (2026-11-30, what a NEW project
-#     starts with). It is read from the base's COMMITTED tree - `git show HEAD:<path>` of the main tree - and never from the working copy: a
-#     MEGA sync, a restore, a stray `rm` or a room's uncommitted edit must not decide where the project's tasks are written, and a file nobody
-#     committed says nothing. It travels with the repository itself (every clone, push, mirror and restic backup carries it, because it is an
-#     ordinary tracked file - the door the hygiene, e2e and readignore lists already ride). It is read from the MAIN tree, so a room worktree's
-#     own copy of it does not move the project. Reversed by taking the file out again (`rig-taskstore rollback`), in the same base commit that
-#     puts `docs/TASKS` back. A git `config` entry was refused for this: it does not ride clone or mirror, so a restored project would land on
-#     the branch with its tasks in the store.
-#   * the rig's list: `RIG_TASKS_STORE_PROJECTS` in /etc/rig.conf, the one door of that file, written by `rig-taskstore cutover` for a project
-#     that lived on its branch first. Reversed by taking the name out of the list.
-# Neither door infers anything: the store ref's existence says nothing on its own (an inert store is steps 1-4), and `docs/TASKS`' absence from
-# the branch says nothing either. A project is on the store when it SAYS it is, in one of those two places, and in no other case.
 TASKS_REF ="refs/rig/tasks"                          # the store: not a branch, so clone, `push --all` and `branch` never see it
-MARKER = (".freellm", "taskstore")                    # the project's own declaration that its tasks live in the store (tracked: it rides git)
-MARKER_WORD = "store"                                 # the first line that says so; any other first line says nothing
 STORE_PATHS = ("docs/TASKS/",)                        # the paths the store holds (its `rig/shamap/` part never goes on disk)
 DERIVED = ("docs/TASKS/index.json",)                  # written by the project's own tools from the task files: stays on disk, never stored
 STORE_PROJECTS_KEY = "RIG_TASKS_STORE_PROJECTS"       # the projects whose tasks are READ from the store: data (names, comma or space), not a rule
@@ -683,47 +667,6 @@ def in_store(rel):
     """Whether the repository path `rel` is one the store holds (a derived file is not)."""
     rel = str(rel or "").lstrip("/")
     return rel.startswith(STORE_PATHS) and rel not in DERIVED
-
-
-def _main_tree(root):
-    """The project's MAIN tree - the common git dir's parent - or `root` when git cannot answer: a room worktree's own branch never answers for
-    the project (the rule `basebranch` reads `.freellm/branch` by, for the same reason)."""
-    try:
-        done = subprocess.run(["git", "-c", "safe.directory=*", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                              capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.SubprocessError):                          # noqa: BLE001 - an unreadable tree is its own root
-        return str(root)
-    common = (done.stdout or "").strip() if done.returncode == 0 else ""
-    return (os.path.dirname(common.rstrip("/")) or str(root)) if common else str(root)
-
-
-def _committed(root, rev, rel):
-    """The bytes of the tracked file `rel` at the commit `rev` in the repository at `root`, or None when git cannot answer (no repository, no
-    such path in that commit). A COMMITTED read: a working copy is what a sync, a restore, a hand edit or a room's uncommitted change holds at
-    the moment of the read, and none of those may decide where a project's tasks are written."""
-    try:
-        done = subprocess.run(["git", "-c", "safe.directory=*", "-C", str(root), "show", "%s:%s" % (rev, str(rel).lstrip("/"))],
-                              capture_output=True, timeout=30)
-    except (OSError, subprocess.SubprocessError):                          # noqa: BLE001 - an unreadable tree has no committed answer
-        return None
-    return done.stdout if done.returncode == 0 else None
-
-
-def marked_store(root):
-    """True when the project at `root` declares the store itself: the `.freellm/taskstore` its MAIN tree tracks at its checked-out commit says
-    the word `store` on its first line.
-
-    Two things make this a durable door rather than a file that happens to lie around:
-      * it is read from a COMMIT (`git show HEAD:<path>` of the main tree), never from the working copy - a MEGA sync, a restore of an older
-        copy, a stray `rm` or a room's uncommitted edit cannot move the project, and neither can a file nobody ever committed;
-      * it is read from the MAIN tree, whose own checkout stands on the base branch, so a room worktree's copy of the file says nothing.
-    The declaration is explicit - an empty file, another word, a path absent from the commit is not one - and it is reversed by taking the file
-    out and committing that (`rig-taskstore rollback`), in the same base commit that puts `docs/TASKS` back."""
-    text = _committed(_main_tree(root), "HEAD", "/".join(MARKER))
-    if text is None:
-        return False
-    lines = text.decode("utf-8", "replace").splitlines()
-    return bool(lines) and lines[0].strip() == MARKER_WORD
 
 
 def _listed(key, root):
@@ -747,10 +690,8 @@ def _listed(key, root):
 
 
 def cut_over(root):
-    """True when the project at `root` reads its tasks from the store: its own `.freellm/taskstore` says so (a project that STARTS on the
-    store, 2026-11-30) or it is listed in `RIG_TASKS_STORE_PROJECTS` (`rig-taskstore cutover`, a project that LEFT its branch). One reader,
-    two doors, no project with both - see the note above."""
-    return marked_store(root) or _listed(STORE_PROJECTS_KEY, root)
+    """True when the project at `root` reads its tasks from the store (it is listed in `RIG_TASKS_STORE_PROJECTS`). Nobody is, until step 9."""
+    return _listed(STORE_PROJECTS_KEY, root)
 
 
 def place_rev(root, base="$BASE"):
@@ -821,5 +762,5 @@ def show_script(base_cmd, root, rel):
 __all__ = ["IMPROVEMENT_BY", "is_improvement_task", "RIG_WRITERS", "is_rig_written", "BOTH", "BRIEF_KEYS", "CLOSING_STATUSES", "DONE", "GONE", "OPEN", "PLACES", "PLACE_FOLDERS", "PLAN_HEADING", "PROPOSED", "REJECTED", "TASK_ID_RE", "TASK_ID_MAX", "TASK_ID_NEW_MAX", "capped_id", "id_hash", "brief_sig", "run_sig", "closing_status", "depends_ids", "is_task_id", "place_of", "rejected_deps", "task_place", "plan_section", "with_plan", "strip_outcome_section", "task_in_done", "SEVERITIES", "SEVERITY_ALIAS", "SOURCE_RANK", "STATUSES", "STAGE_CLOSED_NOTE", "WANTS_A_PERSON", "evidence_paths", "field", "flat", "lines", "open_stages_of", "parent_in_done", "parent_of", "open_at_close", "parse", "parse_head",
            "person_hold", "quote", "read_flat", "read_task", "render_task", "set_fields", "severity", "severity_rank", "split", "fence",
            "stage_label", "umbrella_stages", "with_closed_note", "write_task",
-           "DERIVED", "HISTORY_PROJECTS_KEY", "MARKER", "MARKER_WORD", "STORE_PATHS", "STORE_PROJECTS_KEY", "TASKS_REF", "cut_over", "history_rev", "in_store",
-           "is_task_project", "marked_store", "place_rev", "rev_resolves", "rev_sh", "show_script", "uses_store"]
+           "DERIVED", "HISTORY_PROJECTS_KEY", "STORE_PATHS", "STORE_PROJECTS_KEY", "TASKS_REF", "cut_over", "history_rev", "in_store",
+           "is_task_project", "place_rev", "rev_resolves", "rev_sh", "show_script", "uses_store"]

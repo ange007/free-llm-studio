@@ -18,7 +18,6 @@
 
 import { resumeLockMethods } from "./resume-locks.js";
 import { randomUUID } from "node:crypto";
-import { loadTaskBriefFile } from "./brief-file.js";
 import { RunStore, TERMINAL } from "./run-store.js";
 import { normalizeRoutes } from "./routes.js";
 import { PaidCounters } from "./paid-policy.js";
@@ -28,9 +27,6 @@ import { canonicalDirectory, workspaceFingerprint } from "./workspace-state.js";
 
 import {
   ERR,
-  MAX_TASK_CHARS,
-  BARE_TASK_MAX_CHARS,
-  taskFitsBrief,
   parseEnvelope,
   parsePlainMessage,
   ENVELOPE_MARKER,
@@ -74,52 +70,6 @@ export { ROLE_AGENTS };
 
 const RECORD_TTL_MS = 30 * 60 * 1000;
 const COORDINATOR_FIX = "Set the fl-coordinator agent's model to a free lane (default: <providerId>/plan-free) in the OpenCode agent settings.";
-const BRIEF_LIMIT = `The brief must fit within ${MAX_TASK_CHARS} characters and a 16 KiB assessment request. Nothing was dispatched. Keep the goal, constraints and acceptance checks in a shorter brief; put supporting details in workspace files and include their exact paths. Check the shorter brief with /fl-run --dry. Task Assessment does not read referenced files or verify that child stages can access them.`;
-
-// A bare plain-message confirmation ("yes", "go ahead", a question to the assistant, in any language) carries no task
-// unless the coordinator passes one: whether a short message is a task or a continuation is a context judgment, so the
-// plugin only refuses the state from which no honest action exists. It never guesses a word list.
-export function applyTaskArg(parsed, toolArgs, waiting = false) {
-  if (!parsed || !parsed.plain || parsed.op !== "run") return null;
-  const task = typeof toolArgs?.task === "string" ? toolArgs.task.trim() : "";
-  if (!task) return null;
-  // While a run waits for answers the message is the answer (question-round design): a task argument never rewrites it.
-  if (waiting) return null;
-  const candidate = parsePlainMessage(task);
-  if (candidate?.task === parsed.task) return null;
-  if (!candidate || candidate.task !== task) {
-    return { code: ERR.INVALID_REQUEST, message: "Pass only the contextual brief, without mode flags. No run was started." };
-  }
-  if (!taskFitsBrief(task)) {
-    return { code: ERR.PAYLOAD_TOO_LARGE, message: BRIEF_LIMIT };
-  }
-  if (parsed.task.length >= BARE_TASK_MAX_CHARS) {
-    return { code: ERR.INVALID_REQUEST, message: "the user's message already carries the task, so the run uses the user's own words: a task argument is refused for a message that is not a bare confirmation. No run was started." };
-  }
-  // Only a different contextual brief can turn a short message into a task.
-  parsed.taskConfirmed = true;
-  parsed.rawTask = parsed.task;
-  parsed.task = task;
-  parsed.taskFromContext = true;
-  return null;
-}
-
-function briefRefusal(manager, ctx, envelope) {
-  if (!taskFitsBrief(envelope.task)) {
-    return manager._refusal(ERR.PAYLOAD_TOO_LARGE, BRIEF_LIMIT, {}, { record: false });
-  }
-  // While a run waits for answers, any plain message is the answer (question-round design), bare ones included.
-  const waiting = manager._awaitingAnswerRun?.(ctx.sessionID);
-  if (envelope.plain && !envelope.taskConfirmed && !waiting && envelope.task.length < BARE_TASK_MAX_CHARS) {
-    const active = [...manager.runs.values()].find((run) => run.parentSessionID === ctx.sessionID && !TERMINAL.has(run.state));
-    const message = active
-      ? `This message has no task to run (a bare confirmation or follow-up) and the run ${active.runId} (state ${active.state}) is still active: nothing was started or resumed. Wait for it, send /fl-resume ${active.runId}, or send the action and its constraints in one message.`
-      : "This message has no task to run (a bare confirmation or follow-up): nothing was started. For a new short task, use /fl-run. If it confirms a task already discussed, pass that task; otherwise answer from the conversation context, or give the exact /fl-resume <id> command from its report.";
-    return manager._refusal(ERR.INVALID_REQUEST, message, {}, { record: false });
-  }
-  return null;
-}
-
 // P1-8: tester log tails travel in their own bounded block; exit-code headers are never dropped.
 // P4-1: images attached to the /fl-run message. At most 8, total encoded size (data URLs) <= 10 MB.
 const MAX_IMAGES = 8;
@@ -241,15 +191,10 @@ export class RunManager {
     if (!scope.ok) return this._refusal(scope.code, scope.message, {});
     this._seenChats.add(ctx.sessionID);
     if (scope.parsed?.plain) {
-      // A plain message typed while the run waits for answers IS the answer (free text, applied to every open question);
-      // a task argument never rewrites an answer, so it is not applied on this path.
+      // A plain message typed while the run waits for answers IS the answer (free text, applied to every open question).
       this._loadStored();
       const waiting = this._awaitingAnswerRun(ctx.sessionID);
       if (waiting) return this._answerEntry(ctx, waiting, scope.parsed.task);
-      const taskErr = applyTaskArg(scope.parsed, toolArgs);
-      if (taskErr) return this._refusal(taskErr.code, taskErr.message, {}, { record: false });
-      const refusal = briefRefusal(this, ctx, scope.parsed);
-      if (refusal) return refusal;
     }
     const key = `${this.workspace}|${ctx.sessionID}`;
     const claim = this.store.acquire("run", key, scope.rootMessageID);
@@ -272,11 +217,6 @@ export class RunManager {
     if (envelope.templateUnfilled) {
       return this._refusal(ERR.TEMPLATE_UNFILLED, "the /fl-run command template was not substituted: the envelope still carries an unfilled {{...}} placeholder, so no task exists to run. Send the task as the /fl-run command argument and run /fl-run again.", {});
     }
-    const taskErr = applyTaskArg(envelope, toolArgs, envelope.plain ? this._awaitingAnswerRun(ctx.sessionID) : null);
-    if (taskErr) return this._refusal(taskErr.code, taskErr.message, {}, { record: false });
-
-    const refusal = briefRefusal(this, ctx, envelope);
-    if (refusal) return refusal;
 
     // The coordinator must run on a guaranteed-free lane: its own tokens are outside every paid limit.
     const coordinator = this._coordinatorStatus(scope.coordinator);
@@ -301,13 +241,6 @@ export class RunManager {
       return this._refusal(ERR.RUN_CONFLICT, envelope.plain ? this._plainActiveMessage(ctx.sessionID) : "one active run per parent session; finish or cancel it first", {}, { record: !envelope.plain });
     }
 
-    let briefFile;
-    try {
-      briefFile = loadTaskBriefFile(this.workspace, envelope.task);
-    } catch (error) {
-      return this._refusal(ERR.INVALID_REQUEST, error.message, {}, { record: false });
-    }
-
     const run = {
       runId: `fl-${randomUUID()}`,
       state: "assessing",
@@ -315,7 +248,6 @@ export class RunManager {
       parentSessionID: ctx.sessionID,
       rootMessageID: scope.rootMessageID,
       task: envelope.task,
-      ...(briefFile ? { briefFile } : {}),
       mode: envelope.write ? "write" : "read",
       plainMessage: envelope.plain === true,
       direct: envelope.direct === true,
@@ -341,8 +273,6 @@ export class RunManager {
     };
     // P4-1: the image bytes stay in memory (never in the run record); the record keeps only how many existed.
     if (scope.images?.length) { run._images = scope.images; run.imageCount = scope.images.length; }
-    // A bare confirmation ran on the task the coordinator confirmed from the conversation; both stay in the record.
-    if (envelope.taskFromContext) { run.taskFromContext = true; run.rawTask = envelope.rawTask; }
     if (scope.imageNotes?.length) run.diagnostics.push(...scope.imageNotes);
     if (coordinator.free === false) run.coordinatorWarning = `${coordinator.text} ${COORDINATOR_FIX}`.slice(0, 600);
     // /fl-run --dry [P8-3]: the run lives in memory only (never persisted), creates no child session and asks nothing.

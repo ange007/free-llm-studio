@@ -17,7 +17,7 @@ def _wire(monkeypatch, tree_ok):
     done = []
     monkeypatch.setattr(handover._git, "task_home", lambda cid, row=None: "/w/%s" % cid)
     monkeypatch.setattr(handover._git, "ensure_task_tree",
-                        lambda home, projects, branch, lock="", task="": (done.append(("tree", home, tuple(projects), branch, task)) or (tree_ok, "" if tree_ok else "refused")))
+                        lambda home, projects, branch, lock="": (done.append(("tree", home, tuple(projects), branch)) or (tree_ok, "" if tree_ok else "refused")))
     monkeypatch.setattr(handover, "_resume_quietly", lambda cid: done.append(("resume", cid)))
     monkeypatch.setattr(handover, "_restore_claims", lambda cid, projects: done.append(("claims", cid, tuple(projects))))
     return done
@@ -25,8 +25,8 @@ def _wire(monkeypatch, tree_ok):
 
 def test_the_predecessor_gets_its_tree_lane_and_claims_back(monkeypatch):
     done = _wire(monkeypatch, tree_ok=True)
-    assert handover._put_back("pred", {"task": "demo-1"}, ["components/x"], "task/x") is True
-    assert done == [("tree", "/w/pred", ("components/x",), "task/x", "demo-1"), ("resume", "pred"), ("claims", "pred", ("components/x",))]
+    assert handover._put_back("pred", {}, ["components/x"], "task/x") is True
+    assert done == [("tree", "/w/pred", ("components/x",), "task/x"), ("resume", "pred"), ("claims", "pred", ("components/x",))]
 
 
 def test_a_tree_that_cannot_come_back_is_never_resumed(monkeypatch):

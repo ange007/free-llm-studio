@@ -41,7 +41,7 @@ description: Always-on workspace rules for every room.
 
 ## Plans and git
 
-23. Keep your plan in `docs/TASKS/plans/PLAN-<task>.md`. Never create files at the project root.
+23. Keep your plan in `docs/plans/PLAN-<task>.md`. Never create files at the project root.
 24. Plan marks: `- [ ]` open; `- [x]` done; `- [-]` dropped, with one line why; `- [@]` needs a person, saying what.
 25. Tick an item when you finish it. After each `- [x]`, write the command and its result, and whether it was done before you.
 26. Never write to git: no `add`, `commit`, `checkout`, `switch`, `restore`, `reset`, `stash`, `rebase`, `merge`, `pull`, `push`, `branch`, `tag` or `init`. The rig commits your work when the room ends. Reading (`status`, `diff`, `log`, `show`) is free.

@@ -5,12 +5,10 @@ Plain assertions, no pytest: `python3 tests/identity-shadow.py`. The registry is
 behind the generic prefix, two plans of one vendor on one host), so the old readers (`provider_map`) and the new ones (`lib/identity.py`)
 read the same data. What it cannot show - the live numbers - is what the tool prints on a gateway host.
 """
-import atexit
 import importlib.machinery
 import importlib.util
 import json
 import os
-import shutil
 import sys
 import tempfile
 import types
@@ -28,7 +26,6 @@ REGISTRY = {"endpoint": SHIPPED["endpoint"], "model_words": SHIPPED["model_words
     {"id": "gamma", "prefix": "openai", "api_base": "https://shared.example/one/v1", "host_owner": True},
     {"id": "delta", "prefix": "openai", "api_base": "https://shared.example/two/v1"}]}
 TMP = tempfile.mkdtemp()
-atexit.register(shutil.rmtree, TMP, ignore_errors=True)
 with open(os.path.join(TMP, "providers-registry.json"), "w", encoding="utf-8") as handle:
     json.dump(REGISTRY, handle)
 os.environ["PROVIDER_REGISTRY"] = os.path.join(TMP, "providers-registry.json")

@@ -177,31 +177,6 @@ with a `pre-receive` hook; each refusal is one line starting `branch-guard: REFU
 | `<branch> is never deleted` | Nothing to fix: both branches are permanent. |
 | `main must point at a commit already in future` | Merge into `future` first; then release that tested commit to `main`. |
 
-### Publishing a signed tag
-
-`tools/release publish vX.Y.Z` freezes one signed tag object before verifying it: the tag's object ID is read
-once, and that object is what is verified, pushed to the mirror, pushed to the upstream, and read for the
-release notes. A tag that moves on this machine mid-run cannot change what is published or what the notes say.
-Both endpoints are resolved once, before anything is written, and each push and each `gh` call is bound to the
-one endpoint that was resolved: a push URL changed after the mirror accepted cannot redirect the upstream
-push, and `gh` is asked about the repository that was validated. Publication is atomic per endpoint, so the
-mirror must have exactly one push URL and support atomic pushes; a destination git cannot bind to a single
-endpoint (several push URLs, a URL a configured `insteadOf`/`pushInsteadOf` would rewrite, or a URL git cannot
-carry on a command line) is refused before writing, not guessed. `RELEASE_UPSTREAM` follows the same rule:
-unset or empty publishes to the mirror only, and otherwise it must be a GitHub.com HTTPS or Git SSH URL or a
-remote with exactly one GitHub.com push URL. After the mirror accepts publication, the tool pushes the same
-signed tag object upstream and checks its object ID through GitHub before accepting or creating a release with
-the tag's signed notes (the SSH signature block stripped).
-
-Exit `0` means all requested steps succeeded, `1` means a step failed, and `2` means publication was refused
-before writing. If a later step fails, earlier steps stay published. Fix the reported problem and rerun with
-the same tag and destinations. A matching tag and an existing published GitHub release can be reused; a
-conflicting tag is never overwritten, and a draft or prerelease requires operator review.
-`tools/release withdraw` reconciles the mirror's publication state before recording a withdrawal: a tag
-published on the mirror is refused even when the local marker is missing, and a mirror that cannot be checked
-stops the withdrawal. A withdrawal recorded locally but not yet on the mirror is finished by rerunning it with
-the same mirror; a conflicting marker on the mirror is never rewritten.
-
 ## Where things are
 
 | | |

@@ -9,11 +9,9 @@ here is the restore of a block written before. Plain assertions, offline: `pytho
   1. a pass whose day has turned restores the dated block once and re-plans once;
   2. a pass parks nothing by a count: no `removed`, no re-plan, when no block is dated and the model was sent more than its limit.
 """
-import atexit
 import importlib.machinery
 import importlib.util
 import os
-import shutil
 import sys
 import tempfile
 
@@ -21,7 +19,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, "..", "lib"), os.path.join(HERE, "..", "litellm")]
 os.environ.setdefault("PROVIDER_REGISTRY", os.path.join(HERE, "..", "litellm", "providers-registry.json"))
 WORK = tempfile.mkdtemp(prefix="daily-cap-restore-")
-atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 os.environ["FREE_LLM_ETC"] = WORK
 
 PATH = os.path.join(HERE, "..", "litellm", "model-daily-cap")

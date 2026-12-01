@@ -18,15 +18,6 @@ const RESULT_MAX_CHARS = 6000;
 const RESULT_MAX_FINDINGS = 10;
 const RESULT_MAX_PATHS = 20;
 
-function deadlineMessage(child, now, timeoutMs) {
-  const retry = child.providerRetry
-    ? `provider retry ${child.providerRetry.attempt ?? "observed"} in progress`
-    : child.sawProviderRetry ? "provider retry observed earlier" : "no provider retry observed";
-  const tools = child.toolActivityAt === undefined ? "no native tool activity observed" :
-    `native tool ${child.toolActivity} ${Math.max(0, now - child.toolActivityAt)} ms ago`;
-  return `attempt deadline (${timeoutMs} ms, all work); ${retry}; ${tools}; stop requested`;
-}
-
 // What the passed stages found, so the coordinator can answer the user's question and not only list stage statuses.
 // Run order first (run.order, then any stage the order misses). Research scouts and the plan critic are side children, never
 // entries of run.stages, so they cannot appear here (their findings already ride in the planner's handoff). The text is cut at
@@ -78,10 +69,7 @@ export const lifecycleMethods = {
     if (typeof sessionID !== "string" || typeof callID !== "string") return;
     for (const run of this.runs.values()) {
       const child = run.activeChildren.get(sessionID);
-      if (!child || child.stopping) continue;
-      child.toolActivity = result?.status ?? "completed";
-      child.toolActivityAt = this.now();
-      if (child.role !== "tester" || (tool !== "bash" && tool !== "shell") || !this._isConfiguredTest(input)) return;
+      if (child?.role !== "tester" || (tool !== "bash" && tool !== "shell") || !this._isConfiguredTest(input)) continue;
       child.nativeToolParts ??= new Map();
       child.nativeToolParts.set(callID, {
         type: "tool",
@@ -112,36 +100,32 @@ export const lifecycleMethods = {
       farOnly: isWrite === true || EXEC_ROLES.has(role) || (stage ? isPaidBand(bandOf(stage)) : false),
       // `outcome`: a ready-made interrupt result (the provider-retry stop); otherwise it follows from `kind`.
       stop: (kind, outcome) => {
-        if (child.stopping || run.activeChildren.get(childID) !== child) return;
         child.stopping = true;
         interrupt(outcome ?? {
           kind,
           code: kind === "timeout" ? ERR.STAGE_TIMEOUT : kind === "error" ? ERR.CHILD_ERROR : ERR.OUT_OF_SCOPE,
-          message: kind === "timeout" ? deadlineMessage(child, this.now(), timeoutMs) :
+          message: kind === "timeout" ? "stage prompt timed out; stop requested" :
             kind === "error" ? "child prompt completion unconfirmed" : "child cancellation requested",
         });
         child.abort ??= this._abortChild(childID).then((acknowledged) => {
-          if (acknowledged && run.activeChildren.get(childID) === child) this._settleChild(run, childID);
+          if (acknowledged) this._settleChild(run, childID);
         });
       },
     };
     run.activeChildren.set(childID, child);
     this._persist(run);
-    const timeoutMs = this.limits.stageTimeoutMs;
-    const timer = setTimeout(() => child.stop("timeout"), timeoutMs);
+    const timer = setTimeout(() => child.stop("timeout"), this.limits.stageTimeoutMs);
     const prompt = Promise.resolve().then(async () => {
-      if (run._cancelRequested || child.stopping || run.activeChildren.get(childID) !== child) {
-        if (run.activeChildren.get(childID) === child) this._settleChild(run, childID);
+      if (run._cancelRequested) {
+        this._settleChild(run, childID);
         return null;
       }
       return await this.v2.session.prompt(input);
     }).then((response) => {
-      if (response === null || run.activeChildren.get(childID) !== child) return { kind: "cancelled" };
+      if (response === null && run._cancelRequested) return { kind: "cancelled" };
       if (!(response?.data?.info ?? response?.info)) throw new Error("child prompt completion unconfirmed");
-      const stopped = child.stopping || run._cancelRequested;
       child.stopping = true;
       this._settleChild(run, childID);
-      if (stopped) return { kind: "cancelled" };
       return { kind: "response", response };
     }).catch(() => {
       child.stop("error");
@@ -150,11 +134,6 @@ export const lifecycleMethods = {
     // OpenCode retries a throttled request INSIDE the session and the prompt call does not return meanwhile: watch the
     // session status so a rate limit becomes "unavailable" at once instead of a stage timeout.
     const unwatch = this.v2.session?.watchStatus?.(childID, (status) => this._onChildStatus(child, status), {
-      onTool: (status) => {
-        if (child.stopping || run.activeChildren.get(childID) !== child) return;
-        child.toolActivity = status;
-        child.toolActivityAt = this.now();
-      },
       onLost: () => {
         const message = "session status stream ended; rate-limit early stop disabled until restart";
         run.diagnostics.push(message);
@@ -176,13 +155,10 @@ export const lifecycleMethods = {
   _onChildStatus(child, status) {
     if (child.stopping) return;
     if (status?.type !== "retry") { // busy / idle: the throttle is over, separate throttles do not add up
-      child.providerRetry = null;
       child.retryAttempt = 0;
       child.retryWaitMs = 0;
       return;
     }
-    child.providerRetry = { attempt: Number.isInteger(status.attempt) ? status.attempt : null };
-    child.sawProviderRetry = true;
     if (!isRateLimitRetry(status)) return;
     const attempt = Number.isInteger(status.attempt) ? status.attempt : child.retryAttempt + 1;
     const hasNext = Number.isFinite(status.next);
@@ -328,7 +304,6 @@ export const lifecycleMethods = {
     const lines = [];
     lines.push(`FL-ORCHESTRATE run ${run.runId} - state: ${run.state}${note ? ` (${note})` : ""}`);
     lines.push(`mode: ${run.mode} | strategy: ${run.strategy ?? "n/a"}`);
-    if (run.taskFromContext) lines.push(`task from context: the user's message was "${String(run.rawTask ?? "").slice(0, 120)}"; the run uses the task the coordinator confirmed from the conversation`);
     if (run.coordinatorWarning) lines.push(run.coordinatorWarning);
     const t = run.taskInfo;
     if (t && (t.kind || t.writes !== null || t.difficulty)) {

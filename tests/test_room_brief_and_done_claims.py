@@ -103,14 +103,11 @@ def test_a_real_test_name_that_says_should_pass_is_a_result_when_the_output_has_
 
 def test_a_quote_the_outputs_cannot_back_does_not_outweigh_the_gates_own_green_run():
     outcome = _fresh("rigcore.outcome")
-    row = {"outcome": "done", "outcome_quote_problem": "not in any output", "check_cmd": "npm test", "check_green": True, "check_head": "h1",
-           "check_evidence": {"command": "npm test", "requested_head": "h1", "verdict": "green",
-                               "steps": [{"command": "npm test", "tested_head": "h1", "exit": 0, "verdict": "green"}]}}
+    row = {"outcome": "done", "outcome_quote_problem": "not in any output", "check_cmd": "npm test", "check_green": True, "check_head": "h1"}
     assert outcome.done_claim_problem(row, "h1") == ""
     assert outcome.done_claim_problem(dict(row, check_green=False), "h1") == "not in any output"
-    # a green run without runner attestation is not the head's proof: the quote stands
     plain = {"outcome": "done", "outcome_quote_problem": "not in any output", "test_green": True, "test_head": "h1"}
-    assert outcome.done_claim_problem(plain, "h1") == "not in any output"
+    assert outcome.done_claim_problem(plain, "h1") == ""
     assert outcome.done_claim_problem(dict(plain, test_head=""), "h1") == "not in any output"
     # a green counts for the head it measured: another head, or a head nobody named, does not outweigh the quote
     assert outcome.done_claim_problem(plain, "h2") == "not in any output"

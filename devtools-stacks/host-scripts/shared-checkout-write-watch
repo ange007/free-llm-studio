@@ -19,9 +19,7 @@ So the question is cheap to ask, and this asks it the same way the investigation
     whole difference between a usable watchdog and one nobody reads: `.gitignore` already excludes
     `node_modules`, `vendor`, `storage`, build output; and a file whose bytes were merely rewritten
     identically (MEGA sync, `touch`) does not appear at all. Measured on this rig, a 36-hour mtime walk
-    of `kontrl` found 801 files and `git status` found 10. A project cut over to the task store ignores
-    its whole `docs/TASKS/` (its `.gitignore` holds `/docs/TASKS/`), so one extra pass over that directory
-    is made for it - `--ignored=matching` - or a room writing the store's own copy would be invisible here.
+    of `kontrl` found 801 files and `git status` found 10.
   * of those, only the ones whose mtime falls inside a room's run,
   * and only for a room that had a **worktree of its own** for that same project - a room working
     directly in the checkout is doing what it was asked to.
@@ -129,61 +127,8 @@ def when(text):
         return 0.0
 
 
-TASKS_IGNORE_LINES = ("/docs/TASKS/", "/docs/TASKS", "docs/TASKS/")   # the cut-over commit's own line (C4 rule 3), the fact any tool can read
-
-
-def tasks_copy_closed(checkout):
-    """Whether the project in `checkout` keeps its task files in the task store.
-
-    A project cut over to the store carries `/docs/TASKS/` in its own `.gitignore`, so an ordinary
-    `git status` does not see a room that writes the copy on disk. The same fact `canvasroots.tasks_copy_closed`
-    reads: one line in the project's own file, and the same tuple, because two tools that disagree on what
-    "cut over" means would leave a hole exactly where the room writes."""
-    try:
-        with open(os.path.join(checkout, ".gitignore"), encoding="utf-8", errors="replace") as handle:
-            return any(line.strip() in TASKS_IGNORE_LINES for line in handle)
-    except OSError:
-        return False
-
-
-def ignored_tasks(checkout):
-    """{relative path: mtime} for what the store's own copy under `docs/TASKS` in `checkout` holds on disk and an
-    ordinary `git status` would not show it at all - the copy is ignored, which is the whole point of it.
-
-    Measured before the store: `git status` was the whole filter of this watchdog, and in a cut-over project
-    `docs/TASKS` is ignored, so a room writing the canonical copy would have been invisible - the exact case this
-    tool exists for. Measured again on 2026-11-29 (a scratch repo, before this line): the listing that collapses a
-    directory prints one entry for all of `docs/TASKS` and never the file a room edited in place, so the fix would
-    have been blind exactly where it was written for. The listing named below does not collapse: it answers with the
-    files themselves (`docs/TASKS/open-1.md`, `docs/TASKS/new-2.md`), which is the only question this tool needs."""
-    if not tasks_copy_closed(checkout):
-        return {}
-    # the ignored copy of a cut-over project, listed on disk: no revision is asked and no task's content is
-    # read, which is why this is not one of the store's readers (`tests/test_task_store_readers.py`)
-    try:
-        done = subprocess.run(["git", "-c", "safe.directory=*", "-C", checkout,
-                               "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", "docs/TASKS"],
-                              capture_output=True, text=True, timeout=300)
-    except Exception as error:                        # noqa: BLE001
-        say("  [!!] git ls-files --ignored failed in %s: %s" % (checkout, str(error)[:120]))
-        return {}
-    out = {}
-    for rel in done.stdout.split("\0"):
-        rel = rel.strip()
-        if not rel:
-            continue
-        if rel.startswith(NOISE_PREFIXES) or rel.endswith(NOISE_SUFFIXES):
-            continue
-        try:
-            out[rel] = os.path.getmtime(os.path.join(checkout, rel))
-        except OSError:
-            continue
-    return out
-
-
 def dirty(checkout):
-    """{relative path: mtime} for everything git says differs from the index, untracked included - and, in a project cut
-    over to the task store, for the store's own copy under `docs/TASKS` as well."""
+    """{relative path: mtime} for everything git says differs from the index, untracked included."""
     if not os.path.isdir(os.path.join(checkout, ".git")) and not os.path.exists(os.path.join(checkout, ".git")):
         return {}
     try:
@@ -207,7 +152,6 @@ def dirty(checkout):
             out[rel] = os.path.getmtime(os.path.join(checkout, rel))
         except OSError:
             continue
-    out.update(ignored_tasks(checkout))
     return out
 
 

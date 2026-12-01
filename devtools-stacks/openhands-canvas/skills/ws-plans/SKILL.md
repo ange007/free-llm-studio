@@ -16,11 +16,10 @@ triggers:
 
 ## A plan is a file with checkboxes
 
-Anything past a couple of steps gets its plan written in the project it concerns, under its plan
-directory: `docs/TASKS/plans/PLAN.md`, or a specific name like `docs/TASKS/plans/PLAN-billing.md` when one
-already exists — never the project root, which the rig's hygiene gate sends back as junk. Write the steps
-as `- [ ]`, ticked to `- [x]` as they are done — chat scrolls away, a file survives and the user reads it
-with `/plan`. Keep the same items in `task_tracker`: that is what `/todo` and the Canvas task panel read.
+Anything past a couple of steps gets its plan written in the project it concerns: `PLAN.md`, or a
+specific name like `PLAN-billing.md` when one already exists. Write the steps as `- [ ]`, ticked to
+`- [x]` as they are done — chat scrolls away, a file survives and the user reads it with `/plan`. Keep
+the same items in `task_tracker`: that is what `/todo` and the Canvas task panel read.
 
 ## A tick says both what was done and **who** did it
 

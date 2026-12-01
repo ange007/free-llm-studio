@@ -145,6 +145,6 @@ def post_add_task(ctx, data, caller):
     panel.note_action("add-task" + ("" if body.get("ok") else " REFUSED"),
                "%s/%s" % (str(data.get("project") or ""), body.get("id") or str(data.get("title") or "")),
                body, caller=caller)
-    if body.get("ok") and not body.get("dry_run"):      # a dry run writes nothing: there is nothing to wake the dispatcher for
+    if body.get("ok"):
         panel._nudge.schedule_pass("task added")
     return ctx._json(body, status)

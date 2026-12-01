@@ -8,23 +8,6 @@ repository on the plan's branch and a first commit (a room needs a commit to cut
 names an initial one (`initial_branch`), and the plan's digest binds the create to the branch it showed. Nothing is ever cloned, pushed or
 made outside the root, and an existing name is refused, never merged into.
 
-The panel's `create` starts the task store as well (2026-11-30): `store` lays no `docs/TASKS/.gitkeep` down, ignores `/docs/TASKS/` and writes
-the project's own declaration of the store - `.freellm/taskstore`, a TRACKED file whose first line is the word `store` (`taskfile.MARKER`,
-`taskfile.cut_over` the one reader, read from the base's committed tree) - plus one empty root commit in `refs/rig/tasks` (`taskstore.init`).
-What `rig-taskstore cutover` leaves an existing project with is what a NEW project starts with, but by the project's own door rather than the
-rig's list: no `RIG_TASKS_STORE_PROJECTS` write, so an environment captured when the panel started can never route a new project the wrong way,
-and two creates cannot lose each other's list entry. A failure of either step is `FAILED`: what the call made is removed and the project's tasks
-never fall back to the branch. The doors that take an existing repository in (`adopt`, `clone`, `copy`) and the Telegram door's rooms keep the
-branch mode: `store` defaults to off and only the panel's local `create` asks for it.
-
-A create is built OUTSIDE discovery and published in ONE step (review 2026-11-30): the whole project - the files, `git init`, the first commit
-and the store - is made in a hidden staging directory under the projects root on the same filesystem, the final name is claimed with one
-`mkdir` that cannot pass over anything, and the staging is renamed into that claim, so the path is not there and then is whole. Nothing the
-owner, a room or the state model could see exists before it is whole; a failed step removes the staging directory, takes the claim back and
-leaves nothing else, and the same create is made again when the door answers. Two creates of the SAME name therefore cannot both publish: the
-first claim wins and the second is refused `exists` - and two creates of DIFFERENT names do not share any state, because nothing is written in
-a global list for them to lose.
-
 An EXISTING folder is taken in by the third door, `adopt_plan` / `adopt` (2026-10-25: kontrl-mobile came in by hand the day before - `git init`,
 `.dart_tool` in `.megaignore` - and the owner's rule is that no such step is ever done by hand). What adopt adds is only what is missing: a git
 repository with a first commit when there is none, and the directories its tools regenerate (its toolchain packs' `overlay`) in `.gitignore` and `.megaignore`, as
@@ -38,12 +21,10 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 
 import rigcore.common.filestore as _fs
 import rigcore.common.packspec as _packspec
 import rigcore.common.projectsource as _ps
-import rigcore.common.taskfile as _taskfile
 
 NAME_RE = re.compile(r"^[a-z][a-z0-9._@-]{1,40}$")
 RESERVED = frozenset({"libs", "components", "project", "docs", "node_modules", "vendor"})   # the containers and what a tool puts at the top
@@ -78,16 +59,10 @@ def initial_branch(branch):
     return text
 
 
-def layout(name, store=False):
+def layout(name):
     """`[(relative path, text)]` a new project starts with. README.md and .gitignore are what the Telegram door promises too; `docs/TASKS/` is what
-    the rig needs to list the project and take its tasks. When `store` is set the tasks live in the task store (`refs/rig/tasks`), so no placeholder
-    is tracked, `docs/TASKS/` is ignored, and the project declares the store itself (`.freellm/taskstore`, the file `taskfile.cut_over` reads)."""
-    files = [("README.md", "# %s\n\nA project of the rig. Say here what it is.\n" % name), (".gitignore", GITIGNORE + ("/docs/TASKS/\n" if store else ""))]
-    if store:
-        files.append(("/".join(_taskfile.MARKER), _taskfile.MARKER_WORD + "\n"))
-    else:
-        files.append(("docs/TASKS/.gitkeep", ""))
-    return files
+    the rig needs to list the project and take its tasks."""
+    return [("README.md", "# %s\n\nA project of the rig. Say here what it is.\n" % name), (".gitignore", GITIGNORE), ("docs/TASKS/.gitkeep", "")]
 
 
 def _leaf(path):
@@ -117,23 +92,22 @@ def _digest(name, path, files, branch=None):
     return hashlib.sha1(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
 
-def plan(root, name, known=(), branch=None, store=False):
+def plan(root, name, known=(), branch=None):
     """What creating `name` under `root` would do, written nowhere: `{name, path, branch, files: [{path, bytes}], refused, digest}`. `branch` is
     the optional initial branch (`initial_branch`: `BRANCH` when omitted); a name git may not start with is `BAD_BRANCH`. `refused` is a
     `refusal` code or "". The `digest` identifies exactly this plan - branch included: `create` does nothing unless it is handed the digest of
-    the plan the owner saw, and a create for another branch is `STALE`. When `store` is set the new repository starts on the task store
-    (`refs/rig/tasks`): no placeholder is tracked and `docs/TASKS/` is ignored."""
+    the plan the owner saw, and a create for another branch is `STALE`."""
     name = normalize(name)
     chosen = initial_branch(branch)
     why = refusal(root, name, known)
     if not why and chosen is None:
         why = BAD_BRANCH
     path = os.path.join(root or "", name)
-    files = layout(name, store) if valid_name(name) else []
+    files = layout(name) if valid_name(name) else []
     shown = BRANCH if chosen is None else chosen
     return {"name": name, "path": path, "branch": shown, "refused": why,
             "files": [{"path": rel, "bytes": len(text.encode("utf-8"))} for rel, text in files],
-            "digest": _digest(name, path, files, shown), "store": bool(store)}
+            "digest": _digest(name, path, files, shown)}
 
 
 def _run_git(path, *args):
@@ -147,52 +121,13 @@ def _is_child(root, path):
     return os.path.dirname(os.path.realpath(path)) == os.path.realpath(root)
 
 
-class _Taken(Exception):
-    """The final name is taken (it was free a moment ago): the create is refused, never entered - `EXISTS`, never a merge into what is there."""
-
-
-def _staging(root, name):
-    """The hidden directory a create is built in: `.<name>.<random>.tmp` under the projects root - the SAME filesystem (one rename publishes it),
-    out of discovery (a dot-directory is no project, `common.projectlist`), and unique, so a name that failed once is made again in a fresh one."""
-    made = tempfile.mkdtemp(prefix="." + name + ".", suffix=".tmp", dir=str(root))
-    os.chmod(made, 0o755)                            # mkdtemp's 0700 guards a scratch file; a project's own directory is the umask's 0755
-    return made
-
-
-def _claim(path):
-    """Take the final name for this call, in ONE syscall that either creates the directory or fails because something is there. The claim is
-    what makes the publish safe: the `rename` below then moves the staging into a directory this call owns and nobody else can have written
-    into, so a name that appeared meanwhile is refused rather than replaced (a rename alone would pass over an empty directory)."""
-    try:
-        os.mkdir(path, 0o755)
-    except FileExistsError:
-        return False
-    return True
-
-
-def _drop_claim(path):
-    """Take the claim back - the empty directory this call made - when the publish cannot happen. `rmdir` only, never a tree: a claim is
-    empty by construction, and anything found inside it belongs to someone else."""
-    try:
-        os.rmdir(path)
-    except OSError:                                  # noqa: BLE001 - not our empty claim: leave what is there alone
-        pass
-
-
-def create(root, name, confirm, known=(), branch=None, store=False):
+def create(root, name, confirm, known=(), branch=None):
     """Make the project on the branch `plan` showed (`initial_branch` of `branch`, `BRANCH` when omitted). `(result, "")` on success
     (`{name, path, branch, commit, files}`), else `(None, code)` with a `refusal` code (a name git may not start with is `BAD_BRANCH`), `STALE`
     (the digest is not the plan's now: the page showed something else, another branch among them) or `FAILED` (a step broke; what was made is
-    removed again, and only what this call made). When `store` is set the repository also starts on the task store (`refs/rig/tasks`):
-    `taskstore.init` and the project's own declaration of it in its first commit (`layout`, `.freellm/taskstore`). A failure of either removes
-    what was made and answers `FAILED`.
-
-    The project is built in a hidden staging directory and published in one step, so the final path is not there and then is whole: the whole
-    build - the files, `git init`, the first commit, the store - happens in the staging (`_staging`), then the name is claimed with `_claim` (a
-    `mkdir` that cannot pass over anything) and the staging is renamed into that claim (a filesystem operation that cannot be interrupted by
-    another creator, since its own claim would have refused). Nothing the owner, a room or the state model could see exists before it is whole;
-    a step that breaks removes the staging this call made and leaves nothing else - never a published path, and never another call's staging."""
-    shown = plan(root, name, known, branch, store)
+    removed again, and only what this call made). The folder is made with `os.mkdir`, so a name that appeared meanwhile is refused, not
+    entered."""
+    shown = plan(root, name, known, branch)
     if shown["refused"]:
         return None, shown["refused"]
     if str(confirm or "") != shown["digest"]:
@@ -201,51 +136,26 @@ def create(root, name, confirm, known=(), branch=None, store=False):
     if not _is_child(root, os.path.join(root, shown["name"])):
         return None, INVALID
     try:
-        staging = _staging(root, shown["name"])
-    except OSError:
-        return None, FAILED
-    try:
-        for rel, text in layout(shown["name"], store):
-            _fs.atomic_write(os.path.join(staging, *rel.split("/")), text)
-        steps = [("init", "-q", "-b", shown["branch"]), ("add", "-A"), ("commit", "-q", "-m", "project: %s" % shown["name"])]
-        for step in steps:
-            code, out = _run_git(staging, *step)
-            if code != 0:
-                raise OSError("git %s: %s" % (step[0], out[:160]))
-        sha = _run_git(staging, "rev-parse", "HEAD")[1]
-        if store:
-            why = _start_store(staging)
-            if why:
-                raise OSError(why)
-        if not _claim(path):                          # a name that appeared meanwhile: refused, not entered
-            raise _Taken()
-        try:
-            os.rename(staging, path)                 # one step: the project is not there, then it is whole - into the claim this call owns
-        except OSError:
-            _drop_claim(path)                        # the claim this call made, and nothing else: what is there may not be ours
-            raise
-    except _Taken:
-        shutil.rmtree(staging, ignore_errors=True)   # only the staging this call made
+        os.mkdir(path, 0o755)
+    except FileExistsError:
         return None, EXISTS
     except OSError:
-        shutil.rmtree(staging, ignore_errors=True)   # only the staging this call made; another call's claim is never removed
         return None, FAILED
-    return {"name": shown["name"], "path": path, "branch": shown["branch"], "commit": sha[:12], "files": [item["path"] for item in shown["files"]], "store": bool(store)}, ""
-
-
-def _start_store(path):
-    """Start the task store of a new project, the way `rig-taskstore cutover` leaves a project: one empty root commit (`taskstore.init`, a ref of
-    its own - no work tree, index or HEAD is touched, nothing written in the tree). The project's declaration of the store
-    (`.freellm/taskstore`) is already part of its first commit: `layout(store=True)` laid it down, and `taskfile.cut_over` reads it. `""` when the
-    project reads its tasks from the store, else the reason it could not be started. Every way this step breaks - a missing door, a git that
-    refuses - is a reason here, never an exception out of `create`: the caller answers `FAILED` and removes what it made, and nothing was
-    published yet, so a refused create is invisible."""
     try:
-        import rigcore.common.taskstore as _taskstore                     # noqa: PLC0415 - read only here
-        sha, why = _taskstore.init(str(path))
-        return "" if sha else ("task store init: %s" % (why or ""))
-    except Exception as exc:                                # noqa: BLE001 - a broken door is a reason, not a traceback in the panel
-        return "task store: %r" % (exc,)
+        for rel, text in layout(shown["name"]):
+            _fs.atomic_write(os.path.join(path, *rel.split("/")), text)
+        steps = [("init", "-q", "-b", shown["branch"]), ("add", "-A"), ("commit", "-q", "-m", "project: %s" % shown["name"])]
+        for step in steps:
+            code, out = _run_git(path, *step)
+            if code != 0:
+                raise OSError("git %s: %s" % (step[0], out[:160]))
+        sha = _run_git(path, "rev-parse", "HEAD")[1]
+    except OSError:
+        if _is_child(root, path):
+            shutil.rmtree(path, ignore_errors=True)       # only the folder this call just made
+        return None, FAILED
+    return {"name": shown["name"], "path": path, "branch": shown["branch"], "commit": sha[:12], "files": [item["path"] for item in shown["files"]]}, ""
+
 
 
 def generated_dirs(path):

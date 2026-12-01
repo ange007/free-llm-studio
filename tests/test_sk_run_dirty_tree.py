@@ -42,19 +42,8 @@ def test_a_clean_tree_is_named_by_its_commit_and_says_nothing_more(tmp_path):
     tree = repo(tmp_path)
     code, out, _ = sh('tree_report_head %s "canonical tree"; tree_report_foot' % tree)
     assert code == 0
-    assert out.splitlines()[0].startswith("tested: canonical tree %s at commit " % tree) and out.splitlines()[0].endswith(", clean"), out
+    assert out.startswith("tested: canonical tree %s at commit " % tree) and out.strip().endswith(", clean"), out
     assert "dirty" not in out.replace("clean", "")
-
-
-@pytest.mark.parametrize("change", ["", "echo edited > a.php", "git commit --allow-empty -qm second"])
-def test_room_runner_attests_full_head_only_when_still_clean_and_unchanged(tmp_path, change):
-    tree = repo(tmp_path)
-    head = subprocess.check_output(["git", "-C", tree, "rev-parse", "HEAD"], text=True).strip()
-    code, out, err = sh(
-        'cd "%s"; export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t; '
-        'tree_report_head . "room tree"; %s; tree_report_foot' % (tree, change or ":"))
-    assert code == 0 and not err
-    assert out.splitlines()[-1] == "---TESTED-HEAD:%s---" % ("unverified" if change else head)
 
 
 def test_a_dirty_tree_lists_its_uncommitted_paths_at_the_top_and_marks_the_result_at_the_end(tmp_path):
@@ -86,10 +75,9 @@ def test_a_long_list_is_cut_and_counted(tmp_path):
     assert "plus 15 uncommitted" in out and "... and 3 more" in out and out.count("?? new") == 12
 
 
-def test_a_directory_that_is_not_a_git_tree_is_unverified_and_does_not_fail(tmp_path):
+def test_a_directory_that_is_not_a_git_tree_says_nothing_and_does_not_fail(tmp_path):
     os.makedirs(str(tmp_path / "plain"))
-    assert sh('tree_report_head %s "canonical tree"; tree_report_foot; echo end' % (tmp_path / "plain")) == (
-        0, "\n---TESTED-HEAD:unverified---\nend\n", "")
+    assert sh('tree_report_head %s "canonical tree"; tree_report_foot; echo end' % (tmp_path / "plain")) == (0, "end\n", "")
 
 
 def test_run_reports_before_the_suite_and_again_right_before_the_exit_marker_for_the_test_verbs_only():
@@ -97,5 +85,5 @@ def test_run_reports_before_the_suite_and_again_right_before_the_exit_marker_for
     body = text[text.index("\nrun() {"):text.index("\ncase \"$verb\" in\n  tree-rm)")]
     head, foot, exit_marker = body.index("tree_report_head"), body.index("tree_report_foot"), body.index('echo "---EXIT:$rc---"')
     assert body.index('timeout "$MAX_SECONDS"') > head and foot < exit_marker and foot > body.index('timeout "$MAX_SECONDS"')
-    assert re.search(r"case \"\$verb\" in\n\s+tests\|phpunit\|unit\|e2e\|suite\|npm\)", body), "only the verbs that run a check report a tree"
+    assert re.search(r"case \"\$verb\" in\n\s+tests\|phpunit\|unit\|e2e\|suite\)", body), "only the verbs that run a suite report a tree"
     assert 'WT_DIR' in body and 'app_source "$app"' in body, "a room's tree or the canonical one: the tree the verb really runs"

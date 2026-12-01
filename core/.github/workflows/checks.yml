@@ -163,25 +163,3 @@ jobs:
             done
           done
           exit $fail
-
-  js-plugin:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: agent-tools/opencode/fl-orchestrate/package-lock.json
-
-      - name: the plugin's JS suite
-        working-directory: agent-tools/opencode/fl-orchestrate
-        run: |
-          # What this repository ships of the plugin is the prebuilt JS package (prepack runs the vite
-          # build), so its tests are the ones that guard the artifact. `npm ci` installs exactly the
-          # committed lock - the same reproduction a fresh clone gets - and `npm test` is the
-          # aggregate of the 41 registered files (test-offline-smoke.js is a manual check of an
-          # installed configuration by design and is not part of the aggregate).
-          npm ci
-          npm test

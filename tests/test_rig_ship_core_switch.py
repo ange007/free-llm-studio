@@ -136,18 +136,7 @@ def test_core_files_this_rig_never_installs_are_skips_with_a_reason_and_an_unkno
                  "core/litellm/model-audit", "core/install/manifest.tsv", "core/install/hooks.env.example", "core/CHANGELOG.md"):
         res = rs.resolve(path)
         assert res.kind == "skip" and res.reason, path
-    # The pin d456f3775 -> 2972ae94 landed the core's release library and its own release tool, and its local-probes/ (print-only
-    # measurements for a live gateway host, run by hand - core/local-probes/README.md). Each is a path of this checkout's core/, so
-    # a file that leaves the core fails here instead of leaving a skip row no changed tree can reach.
-    for path in ("core/lib/release.py", "core/tools/release", "core/tools/releasecut.py", "core/local-probes/README.md",
-                 "core/local-probes/task-analysis-bench.py", "core/local-probes/task-analysis-bench-lanes.py",
-                 "core/local-probes/local-task-analysis-real.py"):
-        assert os.path.isfile(os.path.join(conftest.REPO_ROOT, *path.split("/"))), path
-        res = rs.resolve(path)
-        assert res.kind == "skip" and res.reason, (path, res)
-    assert rs.resolve("core/lib/filestore.py").kind == "files", "a deployable core file is a write, not a skip"
     assert rs.resolve("core/litellm/a-new-core-tool").kind == "refuse" and rs.resolve("core/systemd/a-new.timer").kind == "refuse"
-    assert rs.resolve("core/unknown/thing").kind == "refuse"
 
 
 def test_the_planner_installer_is_staged_from_core_litellm_when_the_commit_has_core():

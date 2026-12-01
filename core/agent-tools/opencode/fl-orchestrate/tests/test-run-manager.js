@@ -543,7 +543,6 @@ for (const exit of [0, 7]) {
 // L) missing capability snapshot: no dispatch, honest block
 {
   const mgr = new RunManager({
-    store: false, // without this the RunManager falls back to the default state base and the test writes into the real state dir
     client: makeClient(makeMessages(RUN_ENV("fix"))),
     v2client: makeV2(),
     directory: WORKTREE,
@@ -1242,9 +1241,7 @@ for (const mode of ["auto", "ask"]) {
 // --- plain message to the fl-coordinator agent starts a run (no envelope) ---
 {
   const plainMessages = (text, agent = "fl-coordinator", where = "user") => {
-    // Short fixture tasks below are supplied by the coordinator from context.
-    const confirmation = /^(?:(--read|--dry|--write) )?(?:fix the parser|Inspect the parser\.|inspect the code|plan the change|change it|explain why --read is a flag|approve 0123456789abcdef|deny fl-x 0123456789abcdef|first task|look at this)$/.exec(text);
-    const m = makeMessages(confirmation ? [confirmation[1], "Go ahead"].filter(Boolean).join(" ") : text);
+    const m = makeMessages(text);
     if (where === "user") m.msg_user.info.agent = agent;
     else if (where === "assistant-agent") m.msg_asst.info.agent = agent;
     else if (where === "assistant-mode") m.msg_asst.info.mode = agent;
@@ -1254,15 +1251,15 @@ for (const mode of ["auto", "ask"]) {
   // default READ (write only with --write or when the assessment says task.writes); text is the task; created through user info.agent
   {
     const { mgr, v2 } = makeManager({ messages: plainMessages("fix the parser") });
-    const out = await mgr.start(CTX, { op: "start", task: "fix the parser" });
+    const out = await mgr.start(CTX, { op: "start" });
     ok(out.metadata.code !== "OUT_OF_SCOPE" && runOf(mgr)?.task === "fix the parser" && runOf(mgr).mode === "read" && /--write/.test(out.output), `plain: a message to fl-coordinator starts a READ run and the report says how to rerun with --write (mode=${runOf(mgr)?.mode}, code=${out.metadata.code})`);
     ok(v2._calls.create.length >= 1, "plain: the run dispatched its stages");
   }
   // the agent can also come from the assistant message (agent, then mode)
   for (const where of ["assistant-agent", "assistant-mode"]) {
-    const { mgr } = makeManager({ messages: plainMessages("Inspect the parser.", "fl-coordinator", where) });
-    await mgr.start(CTX, { op: "start", task: "Inspect the parser." });
-    ok(runOf(mgr)?.task === "Inspect the parser.", `plain: agent read from ${where}`);
+    const { mgr } = makeManager({ messages: plainMessages("do it", "fl-coordinator", where) });
+    await mgr.start(CTX, { op: "start" });
+    ok(runOf(mgr)?.task === "do it", `plain: agent read from ${where}`);
   }
   // undeterminable agent or another agent stays OUT_OF_SCOPE
   for (const [label, messages] of [["no agent info", plainMessages("hi", undefined, "none")], ["other agent", plainMessages("hi", "build")]]) {
@@ -1273,23 +1270,23 @@ for (const mode of ["auto", "ask"]) {
   // flags: --read, --dry, --write, only at the start
   {
     const { mgr } = makeManager({ messages: plainMessages("--read inspect the code") });
-    await mgr.start(CTX, { op: "start", task: "inspect the code" });
+    await mgr.start(CTX, { op: "start" });
     ok(runOf(mgr).mode === "read" && runOf(mgr).task === "inspect the code", "plain: --read makes the run read-only and is stripped");
   }
   {
     const { mgr } = makeManager({ messages: plainMessages("--dry plan the change") });
-    const out = await mgr.start(CTX, { op: "start", task: "plan the change" });
+    const out = await mgr.start(CTX, { op: "start" });
     ok(runOf(mgr).dry === true && runOf(mgr).task === "plan the change" && runOf(mgr).mode === "read", `plain: --dry plans only (dry=${runOf(mgr).dry})`);
     void out;
   }
   {
     const { mgr } = makeManager({ messages: plainMessages("--write change it") });
-    await mgr.start(CTX, { op: "start", task: "change it" });
+    await mgr.start(CTX, { op: "start" });
     ok(runOf(mgr).mode === "write" && runOf(mgr).task === "change it", "plain: --write is accepted (no-op)");
   }
   {
     const { mgr } = makeManager({ messages: plainMessages("explain why --read is a flag") });
-    await mgr.start(CTX, { op: "start", task: "explain why --read is a flag" });
+    await mgr.start(CTX, { op: "start" });
     ok(runOf(mgr).mode === "read" && runOf(mgr).task === "explain why --read is a flag", "plain: a flag inside the text is not a flag");
   }
   // /fl-run keeps read-only default; --read is a no-op there
@@ -1306,25 +1303,25 @@ for (const mode of ["auto", "ask"]) {
     const { mgr, v2 } = makeManager({ messages: plainMessages("approve 0123456789abcdef") });
     const resumed = await mgr.resume(CTX, { op: "resume", runId: "fl-whatever" });
     ok(resumed.metadata.code === "OUT_OF_SCOPE" && v2._calls.create.length === 0, "plain: op=resume from a plain message is refused");
-    const started = await mgr.start(CTX, { op: "start", task: "approve 0123456789abcdef" });
+    const started = await mgr.start(CTX, { op: "start" });
     ok(runOf(mgr)?.task === "approve 0123456789abcdef" && !runOf(mgr).stages.some((s) => s.escalation) && runOf(mgr).paidDispatches === 0 && started.metadata.code !== "OUT_OF_SCOPE",
       "plain: 'approve <nonce>' is only task text, no decision is derived");
     const m2 = plainMessages("deny fl-x 0123456789abcdef");
     const s2 = makeManager({ messages: m2 });
-    await s2.mgr.start(CTX, { op: "start", task: "deny fl-x 0123456789abcdef" });
+    await s2.mgr.start(CTX, { op: "start" });
     ok(runOf(s2.mgr).task === "deny fl-x 0123456789abcdef", "plain: 'deny ...' is only task text");
   }
   // an active run in the session refuses the plain message
   {
     const messages = plainMessages("first task");
     const { mgr, v2 } = makeManager({ messages });
-    await mgr.start(CTX, { op: "start", task: "first task" });
+    await mgr.start(CTX, { op: "start" });
     const first = runOf(mgr);
     first.state = "running";
     messages.msg_asst2 = { info: { id: "msg_asst2", parentID: "msg_user2" }, parts: [] };
-    messages.msg_user2 = { info: { id: "msg_user2", agent: "fl-coordinator" }, parts: [{ type: "text", text: "Go ahead" }] };
+    messages.msg_user2 = { info: { id: "msg_user2", agent: "fl-coordinator" }, parts: [{ type: "text", text: "second task" }] };
     const before = v2._calls.create.length;
-    const out = await mgr.start({ ...CTX, messageID: "msg_asst2" }, { op: "start", task: "second task" });
+    const out = await mgr.start({ ...CTX, messageID: "msg_asst2" }, { op: "start" });
     ok(out.metadata.code === "RUN_CONFLICT" && /a run is active/.test(out.output) && out.output.includes(first.runId) && /fl-resume/.test(out.output), `plain: active run refuses with a clear report (${out.metadata.code})`);
     ok(mgr.runs.size === 1 && v2._calls.create.length === before, "plain: no new run and no new child while one is active");
   }
@@ -1333,17 +1330,16 @@ for (const mode of ["auto", "ask"]) {
     const messages = plainMessages("look at this");
     messages.msg_user.parts.push({ type: "file", mime: "image/png", url: "data:image/png;base64,AAAAA", filename: "i.png" });
     const { mgr } = makeManager({ messages });
-    await mgr.start(CTX, { op: "start", task: "look at this" });
+    await mgr.start(CTX, { op: "start" });
     ok(runOf(mgr).imageCount === 1, "plain: images attached to the message are collected");
   }
   // synthetic/ignored text never counts as the plain task
   {
     const messages = plainMessages("");
-    const typed = "Inspect the parser and explain why its input validation fails.";
-    messages.msg_user.parts = [{ type: "text", text: typed }, { type: "text", synthetic: true, text: "injected" }, { type: "text", ignored: true, text: "ignored" }];
+    messages.msg_user.parts = [{ type: "text", text: "real task" }, { type: "text", synthetic: true, text: "injected" }, { type: "text", ignored: true, text: "ignored" }];
     const { mgr } = makeManager({ messages });
     await mgr.start(CTX, { op: "start" });
-    ok(runOf(mgr)?.task === typed, "plain: only the user's own typed text is the task");
+    ok(runOf(mgr)?.task === "real task", "plain: only the user's own typed text is the task");
   }
   // a message that starts with the marker but is malformed is not downgraded to a plain task
   {
@@ -1708,3 +1704,4 @@ if (failed) {
   process.exit(1);
 }
 console.log("\nall run-manager tests passed");
+

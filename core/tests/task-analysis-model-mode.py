@@ -16,11 +16,9 @@ Plain assertions, offline, the classifier is a mock transport: `python3 tests/ta
   11. context.project facts: strict, bad values ignored with a note, used in the prompt and the tester hint
   12. no classifier configured -> ClassifierUnavailable; the HTTP door answers 503 CLASSIFIER_UNAVAILABLE
 """
-import atexit
 import copy
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -29,7 +27,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, "..", "lib"), os.path.join(HERE, "..", "litellm")]
 os.environ.setdefault("PROVIDER_REGISTRY", os.path.join(HERE, "..", "litellm", "providers-registry.json"))
 ETC = tempfile.mkdtemp(prefix="ta-model-etc-")
-atexit.register(shutil.rmtree, ETC, ignore_errors=True)
 os.environ["FREE_LLM_ETC"] = ETC
 for key in list(os.environ):
     if key.startswith("TASK_ANALYSIS_") or key == "LITELLM_MASTER_KEY":

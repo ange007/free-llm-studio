@@ -2,9 +2,7 @@
 and the `## Outcome` section), the gate fields a task must carry, and the close of a task on its verdict (also for carried stage 0s).
 
 Moved out of `devtools-stacks/host-scripts/review-server` by `rig/rigcore-move` (review-server slim 1). Every write is one commit of
-its own; review-server's own globals are reached lazily through `_legacy_panel`, inside a function body. A project cut over to the
-task store (design 2026-10-23, C1/W2) is written in `rigcore.common.taskstore` instead: one store commit and the copy `sync` lays
-down, with the canonical index and its branch never touched."""
+its own; review-server's own globals are reached lazily through `_legacy_panel`, inside a function body."""
 
 import os
 import re
@@ -20,7 +18,6 @@ import rigcore.common.parked as _parked
 import rigcore.common.places as _places
 import rigcore.common.taskfile as _taskfile
 import rigcore.common.taskready as _taskready
-import rigcore.common.taskstore as _taskstore
 import rigcore.common.text as _text
 import rigcore.common.treelease as _treelease
 import rigcore.panel.taskclose as _taskclose
@@ -160,29 +157,19 @@ def add_task_write(data):
     # The commit takes the task file alone (`git commit --only -- <file>`), so other dirt in the tree - a project's live records, a
     # room's leftovers - neither blocks it nor rides along (owner, 2026-10-31: filing a task must not depend on a dirty tree). A checkout
     # on no branch is the rig's own repository, held at the installed commit by rig-ship: a commit there would hang on nothing.
-    on_branch = subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root, "symbolic-ref", "-q", "HEAD"],
-                              capture_output=True, text=True, timeout=30).returncode == 0
-    if not on_branch and not _taskfile.cut_over(root):   # the store is a ref of its own: a cut-over project's write needs no branch to stand on
+    if subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root, "symbolic-ref", "-q", "HEAD"],
+                      capture_output=True, text=True, timeout=30).returncode != 0:
         return {"ok": False, "error": _i18n.t("panel.taskwrite.no_branch", project=project)}, 409
 
     try:
         with _treelease.held(root):                    # the tree lease (design 2026-10-25, 4.3): a sync holding it makes this a 409 with the seconds left
-            return _write_and_commit(root, target_path, body, task_id, queue, rows, project)
+            return _write_and_commit(root, target_path, body, task_id, queue, rows)
     except _treelease.TreeBusy as busy:
         return {"ok": False, "error": str(busy), "retry_after": busy.seconds}, 409
 
 
-def _drop_task_caches():
-    """The pages that list tasks read the new file at once, whichever path wrote it."""
-    _legacy_panel._CACHE.pop("dash_tasks", None)
-    _legacy_panel._CACHE.pop("dash_proposed", None)             # `panel.proposed.CACHE_KEY`: a new draft shows on the Proposals page at once
-    _legacy_panel._CACHE.pop("panel_now", None)                 # `/api/now` carries the badge (`pageactions.panel_now`, 15 s warm): it must not show the count from before this
-
-
-def _write_and_commit(root, target_path, body, task_id, queue, rows, project):
+def _write_and_commit(root, target_path, body, task_id, queue, rows):
     """The task file's write and its commit, inside the tree lease."""
-    if _taskfile.cut_over(root):                       # design C1/W2: the store commits it; the base branch and its index are not touched
-        return _commit_in_store(root, target_path, body, task_id, queue, rows, project)
     try:
         _taskfile.write_task(target_path, body)
     except OSError as error:
@@ -203,21 +190,10 @@ def _write_and_commit(root, target_path, body, task_id, queue, rows, project):
         subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root, "reset", "-q", "--", rel],
                        capture_output=True, text=True, timeout=30)
         return {"ok": False, "error": "git commit відмовив: %s" % (committed.stderr or "").strip()[:160]}, 500
-    _drop_task_caches()
+    _legacy_panel._CACHE.pop("dash_tasks", None)
+    _legacy_panel._CACHE.pop("dash_proposed", None)             # `panel.proposed.CACHE_KEY`: a new draft shows on the Proposals page at once
+    _legacy_panel._CACHE.pop("panel_now", None)                 # `/api/now` carries the badge (`pageactions.panel_now`, 15 s warm): it must not show the count from before this
     return {"ok": True, "id": task_id, "path": rel.replace(os.sep, "/"), "queue": queue, "findings": rows}, 200
-
-
-def _commit_in_store(root, target_path, body, task_id, queue, rows, project):
-    """The task file's write in the task store (design C1/W2): ONE store commit of the new path, and the copy `sync` lays down.
-    The base branch, its index and the checkout's own dirt are never touched, and no branch is needed to stand on - the store's
-    own lock is the writer's guard. A refusal answers 409 with the store's own words and writes nothing."""
-    rel = os.path.relpath(target_path, root).replace(os.sep, "/")
-    sha, why = _taskstore.commit_copy(root, {rel: (_taskstore.NEW, body)}, "task: %s" % task_id,
-                                      author=_taskedit.AUTHOR, project=project)
-    if not sha:
-        return {"ok": False, "error": _i18n.t("panel.taskwrite.store_refused", why=(why or "")[:160])}, 409
-    _drop_task_caches()
-    return {"ok": True, "id": task_id, "path": rel, "queue": queue, "findings": rows}, 200
 
 
 def room_outcome(cid):

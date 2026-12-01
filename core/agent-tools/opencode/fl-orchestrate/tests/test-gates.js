@@ -183,11 +183,11 @@ const DIFF = [{ file: "src/a.js" }];
   ok(mgr._handoff(mkRun([missing]), mkStage("s4", "implementer"), "implementer", true).includes("output not captured"), "handoff: missing native output says \"output not captured\"");
 
   const RULES = "Rules: do not ask for, switch to, or recommend another or a paid model";
-  const REV = "Start from the task, acceptance criteria, actual diff and test evidence, without relying on the author's conversation history.";
+  const REV = "A fresh session of the same model is an acceptable reviewer; review the actual diff and files.";
   const rolesOk = ["planner", "implementer", "tester", "reviewer"].every((r) => mgr._handoff(mkRun([]), mkStage("s9", r), r, r === "implementer").includes(RULES));
   ok(rolesOk, "handoff: every child prompt contains the stage rules block");
-  ok(mgr._handoff(mkRun([]), mkStage("s9", "reviewer"), "reviewer", false).includes(REV), "handoff: reviewer starts from primary evidence without the author's conversation");
-  ok(!mgr._handoff(mkRun([]), mkStage("s9", "implementer"), "implementer", true).includes(REV), "handoff: implementer does not get the reviewer-only rule");
+  ok(mgr._handoff(mkRun([]), mkStage("s9", "reviewer"), "reviewer", false).includes(REV), "handoff: reviewer prompt contains the reviewer sentence");
+  ok(!mgr._handoff(mkRun([]), mkStage("s9", "implementer"), "implementer", true).includes(REV), "handoff: non-reviewer prompt omits the reviewer sentence");
 }
 
 // P7-1: plan steps, evidence refs and open findings of passed dependency stages

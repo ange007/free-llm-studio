@@ -12,12 +12,10 @@ the candidate lists until ...`.
      spend log cannot be read,
   4. the quota gate then drops the account's deployments, and brings them back when the ceiling is taken away.
 """
-import atexit
 import importlib.machinery
 import importlib.util
 import json
 import os
-import shutil
 import sys
 import tempfile
 import time
@@ -31,7 +29,6 @@ os.environ["PROVIDER_REGISTRY"] = os.path.join(ROOT, "litellm", "providers-regis
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
 sys.modules["litellm"] = None                                # `import litellm` fails: the pure parts only, whatever the host has
 WORK = tempfile.mkdtemp(prefix="money-ceiling-")
-atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 os.environ["LITELLM_PLAN_LOCK"] = os.path.join(WORK, "plan.lock")   # not /run/model-plan.lock: a user who cannot open it waits LITELLM_PLAN_LOCK_WAIT (300 s) in every policy write
 os.environ["QUOTA_GATE_DIR"] = WORK                          # the gate reads its files here: none, so no other verdict
 

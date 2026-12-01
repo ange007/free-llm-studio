@@ -865,7 +865,7 @@ def _tag_and_brief(d, cid):
     if red:
         brief += "\n\n" + red
     if carried and not (own and held):
-        brief += "\n\n" + _handover_note.attempt_sections(carried, source.get("_cid") or "", continued=own) + _brief.carried_acceptance(source or {})
+        brief += "\n\n" + _handover_note.attempt_sections(carried, source.get("_cid") or "", continued=own)
     if carried:
         _legacy_panel.note_action("room brief carries earlier findings", cid[:8],
                     "%d from %s%s" % (len(carried), str(source.get("_cid") or "?")[:8], " (same branch)" if own else ""))

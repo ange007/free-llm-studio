@@ -265,23 +265,6 @@ def _lease_path(root, key):
     return os.path.join(root, LEASES, key.replace("/", "__") + ".json")
 
 
-def autopause_fence_path(root, project):
-    """The panel authorization on the shared lease mount; deliberately has no expiry."""
-    return os.path.join(root, LEASES, "autopause", project.replace("/", "%2F") + ".json")
-
-
-def autopause_fence(root, project):
-    """Read the shared authorization. Missing is distinct from unreadable or malformed."""
-    try:
-        with open(autopause_fence_path(root, project), encoding="utf-8") as fh:
-            row = json.load(fh)
-    except FileNotFoundError:
-        return None
-    if not isinstance(row, dict) or row.get("project") != project:
-        raise ValueError("invalid autopause authorization")
-    return row
-
-
 def lease_take(root, key, holder, run="", minutes=10, now=None):
     """Take the unit's lease: "" when taken, else who holds it ("<holder> <run> until <epoch>"). Made with O_EXCL (safe on NFS v3); an expired
     lease is broken once. A sync holds it for its whole run, a rig writer for its write."""

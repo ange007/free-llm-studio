@@ -225,37 +225,25 @@ call_source() {
 # so. `tree_report_head <tree> <label>` prints, before the run, the commit and the uncommitted paths (modified, deleted, new and
 # untracked; ignored files are not dirt) and sets TREE_DIRTY; `tree_report_foot` repeats the verdict at the end, right before
 # ---EXIT:, where a reader of the tail of the output sees it. A clean tree gets one line, a dirty one the marker "tested a dirty tree".
-TREE_DIRTY=0; TREE_SHA=""; TREE_PATH=""; TREE_CLEAN=no
+TREE_DIRTY=0; TREE_SHA=""
 tree_report_head() {
   local tree="$1" label="$2" rows
-  TREE_DIRTY=0; TREE_SHA=""; TREE_PATH="$tree"; TREE_CLEAN=no
-  git -c safe.directory='*' -C "$tree" rev-parse --git-dir >/dev/null 2>&1 || return 0
-  TREE_SHA="$(git -c safe.directory='*' -C "$tree" rev-parse --verify HEAD 2>/dev/null)" || return 0
-  rows="$(timeout 30 git -c safe.directory='*' -C "$tree" status --porcelain --untracked-files=normal 2>/dev/null)" || return 0
+  TREE_DIRTY=0; TREE_SHA=""
+  git -c safe.directory='*' -C "$tree" rev-parse --git-dir >/dev/null 2>&1 || return 0     # not a git tree: nothing to say
+  TREE_SHA="$(git -c safe.directory='*' -C "$tree" rev-parse --short=9 HEAD 2>/dev/null)"
+  rows="$(timeout 30 git -c safe.directory='*' -C "$tree" status --porcelain --untracked-files=normal 2>/dev/null)"
   TREE_DIRTY="$(printf '%s' "$rows" | grep -c . || true)"
   if [ "$TREE_DIRTY" -eq 0 ]; then
-    TREE_CLEAN=yes
-    echo "tested: $label $tree at commit ${TREE_SHA:0:9}, clean"
+    echo "tested: $label $tree at commit $TREE_SHA, clean"
     return 0
   fi
-  echo "NOTE: tested a dirty tree - the $label $tree is at commit ${TREE_SHA:0:9} plus $TREE_DIRTY uncommitted path(s); a failure may come from them, not from the commit:"
+  echo "NOTE: tested a dirty tree - the $label $tree is at commit $TREE_SHA plus $TREE_DIRTY uncommitted path(s); a failure may come from them, not from the commit:"
   printf '%s\n' "$rows" | head -n 12 | sed 's/^/    /'
   [ "$TREE_DIRTY" -le 12 ] || echo "    ... and $((TREE_DIRTY - 12)) more"
 }
 tree_report_foot() {
-  local final rows tested=unverified
-  [ "${TREE_DIRTY:-0}" -eq 0 ] || echo "NOTE: tested a dirty tree - this result is of commit ${TREE_SHA:0:9} plus $TREE_DIRTY uncommitted path(s) (listed at the top), not of the commit alone"
+  [ "${TREE_DIRTY:-0}" -eq 0 ] || echo "NOTE: tested a dirty tree - this result is of commit $TREE_SHA plus $TREE_DIRTY uncommitted path(s) (listed at the top), not of the commit alone"
   [ -z "${LIB_PROBE_LINE:-}" ] || echo "$LIB_PROBE_LINE"          # a consumer check's proof that the library tree was the one mounted (lib_overlay_setup)
-  if [ -n "$TREE_PATH" ]; then
-    if [ "$TREE_CLEAN" = yes ] &&
-       final="$(git -c safe.directory='*' -C "$TREE_PATH" rev-parse --verify HEAD 2>/dev/null)" &&
-       [ "$final" = "$TREE_SHA" ] &&
-       rows="$(timeout 30 git -c safe.directory='*' -C "$TREE_PATH" status --porcelain --untracked-files=normal 2>/dev/null)" &&
-       [ -z "$rows" ]; then
-      tested="$TREE_SHA"
-    fi
-    printf '\n---TESTED-HEAD:%s---\n' "$tested"
-  fi
   return 0
 }
 

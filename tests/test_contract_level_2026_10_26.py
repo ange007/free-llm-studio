@@ -77,10 +77,4 @@ def test_the_cores_copy_states_the_same_usage_version_once_the_pin_carries_the_t
     if "## 0. The contract level" not in core:
         import pytest
         pytest.skip("the pinned core has no level table yet: task free-llm-core-2026-10-26-contract-md-carries-the-level-table")
-    # The core states its own side: the same files and versions, its sources core-relative (`litellm/...`); the rig's table adds the `core/`
-    # prefix and the rig's own readers, which the core cannot name.
-    ours, theirs = _table(_read("docs/contract.md")), _table(core)
-    assert set(theirs) == set(ours), (sorted(theirs), sorted(ours))
-    for name, (version, sources) in theirs.items():
-        assert version == ours[name][0], (name, version, ours[name][0])
-        assert {"core/" + s for s in sources} <= set(ours[name][1]), (name, sources, ours[name][1])
+    assert _table(core) == _table(_read("docs/contract.md"))

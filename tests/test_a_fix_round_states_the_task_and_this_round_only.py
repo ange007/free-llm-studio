@@ -12,7 +12,6 @@ import os
 
 import conftest
 import pytest
-from rigcore.common.prompts import plan_path
 
 TASK = "vicus-prod-47"
 CID = "8d7a5ef7-d7cf-431d-a7a5-5ecb77d351b4"
@@ -65,7 +64,7 @@ def test_round_three_states_the_task_and_holds_neither_earlier_round(room):
     assert ('DONE WHEN: these calls are green:\n  run_tests(app="vicus", filter="TariffCheckoutContractTest", '
             'worktree="8d7a5ef7")') in goal
     assert "FILES: app/Http/Controllers/TariffController.php, resources/views/tariff.blade.php" in goal
-    assert "Plan file: %s." % plan_path(TASK) in goal
+    assert "Plan file: docs/plans/PLAN-vicus-prod-47.md." in goal
     assert "ROUND-THREE-ITEM" in goal
     assert "ROUND-ONE-ITEM" not in goal and "ROUND-TWO-ITEM" not in goal and "---" not in goal
     assert goal.rstrip().endswith("Then run DONE WHEN, then call submit_task_outcome_v2.")

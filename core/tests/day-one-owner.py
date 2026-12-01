@@ -18,13 +18,11 @@ each read by: `model-guard` (`next_reset`), `model-daily-cap` (a date's day, its
 a balance refill), `modelplan.quota.paused_now`, `policy-drift` (`still_paused`), `quota-watch` (the money ceiling, the pace of a window, a
 `{day_start}` template), `quota_state` (calendar and refill bounds), `plan_limits` (a provider's probes of the day) and the probe ledger.
 """
-import atexit
 import importlib.machinery
 import importlib.util
 import datetime
 import io
 import os
-import shutil
 import sys
 import tempfile
 import time
@@ -36,7 +34,6 @@ sys.path[:0] = [os.path.join(ROOT, "lib"), os.path.join(ROOT, "litellm")]
 os.environ["PROVIDER_REGISTRY"] = os.path.join(ROOT, "litellm", "providers-registry.json")
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
 WORK = tempfile.mkdtemp(prefix="day-one-owner-")
-atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 os.environ["QUOTA_GATE_DIR"] = WORK
 os.environ["FREE_LLM_ETC"] = WORK
 sys.modules["litellm"] = None                                # `import litellm` fails: the pure parts only, whatever the host has

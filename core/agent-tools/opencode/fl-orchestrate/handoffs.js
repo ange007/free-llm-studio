@@ -3,18 +3,6 @@
 // Moved out of runner.js unchanged: the methods are installed on RunManager.prototype (see the end of runner.js), so `this` is the RunManager.
 
 import { tierDifficulty } from "./routes.js";
-import { QUESTION_LIMITS } from "./contracts.js";
-import { readBriefFile } from "./brief-file.js";
-
-export function taskBriefLine(run) {
-  const brief = `task: ${run.task}`;
-  if (!run.briefFile) return brief;
-  const { path, sha256 } = run.briefFile;
-  if (!/^[a-f0-9]{64}$/.test(sha256)) throw new Error("The @spec fingerprint is missing or invalid.");
-  const { text } = readBriefFile(run.workspace, path, sha256);
-  return `${brief}\n\nRequired task specification (${path}, SHA-256 ${sha256}):\n${text}`;
-}
-const QUESTION_SHAPE = `Use "questions": [{"question":"1..${QUESTION_LIMITS.maxQuestionChars} chars","options":[{"label":"...","description":"..."}],"recommended":"<exact option label>"}] with status "needs_input" if you need the user's answer. Use the "question" key (not "text"); omit "recommended" if there is no recommendation.`;
 
 export const HANDOFF_MAX_CHARS = 2400;
 export const TEST_LOG_TAIL_BYTES = 4096;
@@ -25,7 +13,7 @@ const HANDOFF_REFS_MAX_CHARS = 4000;
 const HANDOFF_REFS_FOOTER = "Start from these references; do not re-scan the repository for what they already locate.";
 // P1-9: stage agents have no custom prompt, so the stage rules ride in every child handoff.
 const STAGE_RULES = "Rules: do not ask for, switch to, or recommend another or a paid model - model choice belongs to the orchestrator and the user. If the task needs something you cannot do with your tools or context (for example images or a larger context), state it as a fact in your result and stop. Never approve or answer permission prompts on the user's behalf.";
-const REVIEWER_RULE = "Start from the task, acceptance criteria, actual diff and test evidence, without relying on the author's conversation history. Review the primary files. Consolidate blockers and cite exact references so disputed or high-risk findings can be escalated with a narrower brief.";
+const REVIEWER_RULE = "A fresh session of the same model is an acceptable reviewer; review the actual diff and files.";
 export const stageRules = (role) => (role === "reviewer" ? `${STAGE_RULES}\n${REVIEWER_RULE}` : STAGE_RULES);
 // Last `maxBytes` bytes of a string without splitting a multi-byte UTF-8 character.
 export function tailUtf8(text, maxBytes) {
@@ -40,7 +28,7 @@ export function tailUtf8(text, maxBytes) {
 // labels only executing roles light), so there are two texts: normal and heavy.
 export function planDetailInstruction(difficulty) {
   if (difficulty === "heavy") {
-    return "Plan detail (heavy task): give steps and acceptance criteria; list every affected file in scope and the narrow tests to add or run; "
+    return "Plan detail (heavy task): give steps and acceptance criteria; list every affected file in scope and the narrow tests to add or run (changed files' tests, not the whole suite unless the change is global); "
       + "put the risks (as findings), the alternatives you considered and rejected (in evidence) and the rollback order (as the last steps) into the existing fields.";
   }
   return "Plan detail (normal task): give steps and acceptance criteria, plus the affected files (in scope) and the tests to add or run (in steps and acceptance). Keep it concise.";
@@ -178,7 +166,7 @@ export const handoffMethods = {
         : "This handoff supplies the complete stage contract. Skill loading is disabled in managed sessions: skip startup skill-loading instructions and begin the task with the enabled tools. Return the StageResult before reaching the agent step limit.",
       `run: ${run.runId} | stage: ${stage.id} | role: ${role}`,
       this._languageLine(),
-      taskBriefLine(run),
+      `task: ${String(run.task).slice(0, 1200)}`,
       `stage purpose: ${String(stage.purpose ?? "").slice(0, 600)}`,
       stage.validation ? `required validation: ${String(stage.validation).slice(0, 400)}` : "",
       this._answersBlock(run, role),
@@ -198,7 +186,6 @@ export const handoffMethods = {
       `  "evidence": [{"kind":"file|test|source|diff","ref":"<relative path or source>","observation":"<what you actually verified>"}] (max 12),`,
       `  "findings": [{"severity":"info|warning|critical","message":"...","file":"...","proposedFix":"..."}] (max 10),`,
       `  "unverified": ["<anything you could not verify>"] }`,
-      QUESTION_SHAPE,
       `Optional "environment_issues": [{"what","tried","impact","suggestion"}] (max 5): report any tool, command, access, permission or limit problem you hit, even when you cannot fix it; it never changes your status.`,
       role === "implementer" ? `plus "changedPaths": ["<relative paths you changed>"] (empty if none)` : "",
       role === "implementer" && isWrite && this._planVerification(run)?.source !== "planner" ? `plus ${'"verification": {"commands":[{"command":"...","purpose":"..."}],"testsToAdd":["<paths>"]} or {"none":{"reason":"..."}}'}` : "",

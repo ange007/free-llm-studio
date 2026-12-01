@@ -68,7 +68,7 @@ function make(replies) {
     v2client: v2 });
   managers.push(manager);
   let said = 0;
-  const say = (text) => { current = { parent: `user${++said + 100}`, text: text === "do the thing" ? "Go ahead" : text }; return { sessionID: "c-chat", messageID: "assistant", agent: "fl-coordinator" }; };
+  const say = (text) => { current = { parent: `user${++said + 100}`, text }; return { sessionID: "c-chat", messageID: "assistant", agent: "fl-coordinator" }; };
   // The coordinator calls the native question tool with `questions`; the user's `answers` come back (one array per question).
   let callSeq = 0;
   const toolAnswer = (questions, answers) => {
@@ -94,7 +94,7 @@ try {
   // ---- the owner's run (2026-11-22): research + "change files: yes" is accepted at once, as a write run with a writing stage
   {
     const m = make([ok(needsInputDoc()), ok(researchDoc(true))]);
-    const first = await m.manager.start(m.say("do the thing"), { op: "start", task: "do the thing" });
+    const first = await m.manager.start(m.say("do the thing"), { op: "start" });
     assert.equal(first.metadata.state, "awaiting_answer", first.output);
     await m.toolAnswer(asTool(first.metadata.questions), [["research (Recommended)"], ["yes"], ["light"]]);
     assert.equal(m.calls.length, 2, "the door is asked with the answers at once");
@@ -114,12 +114,12 @@ try {
     // review and plan too; a read run (writes false) gets no writing stage
     for (const kind of ["review", "plan"]) {
       const m = make([ok(needsInputDoc()), ok(decidedDoc({ kind, writes: true, difficulty: "light" }))]);
-      const first = await m.manager.start(m.say("do the thing"), { op: "start", task: "do the thing" });
+      const first = await m.manager.start(m.say("do the thing"), { op: "start" });
       await m.toolAnswer(asTool(first.metadata.questions), [[kind], ["yes"], ["light"]]);
       assert.ok(m.run().stages.some((s) => s.role === "implementer" && s.optionalWrites), `${kind} + writes: a writing stage`);
     }
     const m = make([ok(needsInputDoc()), ok(researchDoc(false))]);
-    const first = await m.manager.start(m.say("do the thing"), { op: "start", task: "do the thing" });
+    const first = await m.manager.start(m.say("do the thing"), { op: "start" });
     await m.toolAnswer(asTool(first.metadata.questions), [["research"], ["no"], ["light"]]);
     assert.equal(m.run().mode, "read");
     assert.ok(!m.run().stages.some((s) => s.role === "implementer"), "read-only research has no writing stage");
@@ -128,7 +128,7 @@ try {
   // ---- change + "change files: no": the writes answer sticks, only the kind is asked again, with compatible options
   {
     const m = make([ok(needsInputDoc()), ok(decidedDoc({ kind: "debug", writes: false, difficulty: "light" }))]);
-    const first = await m.manager.start(m.say("do the thing"), { op: "start", task: "do the thing" });
+    const first = await m.manager.start(m.say("do the thing"), { op: "start" });
     const again = await m.toolAnswer(asTool(first.metadata.questions), [["change"], ["no"], ["light"]]);
     assert.equal(again.metadata.state, "awaiting_answer", again.output);
     assert.equal(m.calls.length, 1, "the contradicting pair is not sent to the door");
@@ -147,48 +147,48 @@ try {
   // ---- free text (Ukrainian): "yes, change files" sticks; kind and difficulty stay open; any kind fits
   {
     const m = make([ok(needsInputDoc()), ok(researchDoc(true))]);
-    await m.manager.start(m.say("do the thing"), { op: "start", task: "do the thing" });
-    const out = await m.manager.start(m.say("так, треба змінювати файли"), { op: "start", task: "так, треба змінювати файли" });
+    await m.manager.start(m.say("do the thing"), { op: "start" });
+    const out = await m.manager.start(m.say("так, треба змінювати файли"), { op: "start" });
     assert.equal(out.metadata.state, "awaiting_answer", out.output);
     assert.equal(m.run().classificationPartial.writes, true);
     assert.deepEqual(out.metadata.questions.map((q) => q.header), ["Task kind", "Difficulty"]);
     assert.equal(m.calls.length, 1);
-    await m.manager.start(m.say("research, light"), { op: "start", task: "research, light" });
+    await m.manager.start(m.say("research, light"), { op: "start" });
     assert.deepEqual(m.calls[1].context.classification, { kind: "research", writes: true, difficulty: "light" });
     assert.equal(m.run().mode, "write");
   }
   {
     // free text that contradicts: "feature, read only" -> writes false sticks; the kind (narrowed) and the difficulty stay open
     const m = make([ok(needsInputDoc()), ok(decidedDoc({ kind: "plan", writes: false, difficulty: "light" }))]);
-    await m.manager.start(m.say("do the thing"), { op: "start", task: "do the thing" });
-    const out = await m.manager.start(m.say("feature, read only"), { op: "start", task: "feature, read only" });
+    await m.manager.start(m.say("do the thing"), { op: "start" });
+    const out = await m.manager.start(m.say("feature, read only"), { op: "start" });
     assert.equal(m.calls.length, 1);
     assert.equal(m.run().classificationPartial.writes, false);
     assert.deepEqual(out.metadata.questions.map((q) => q.header).sort(), ["Difficulty", "Task kind"], out.output);
     assert.deepEqual(labels(out.metadata.questions.find((q) => q.header === "Task kind")), ["debug", "plan", "research", "review"]);
-    const done = await m.manager.start(m.say("plan, light"), { op: "start", task: "plan, light" });
+    const done = await m.manager.start(m.say("plan, light"), { op: "start" });
     assert.equal(done.metadata.state, "done", done.output);
     assert.equal(m.run().classificationReasks, 1);
   }
   {
     // only the writes answer ("no") is known and the kind stays open: the kind question is narrowed up front
     const m = make([ok(needsInputDoc()), ok(researchDoc(false))]);
-    await m.manager.start(m.say("do the thing"), { op: "start", task: "do the thing" });
-    const out = await m.manager.start(m.say("нічого не змінюй"), { op: "start", task: "нічого не змінюй" });
+    await m.manager.start(m.say("do the thing"), { op: "start" });
+    const out = await m.manager.start(m.say("нічого не змінюй"), { op: "start" });
     assert.deepEqual(labels(out.metadata.questions.find((q) => q.header === "Task kind")), ["debug", "plan", "research", "review"]);
   }
 
   // ---- the coordinator translated the questions, headers and labels in the native tool: the answers still count
   {
     const m = make([ok(needsInputDoc()), ok(researchDoc(true))]);
-    await m.manager.start(m.say("do the thing"), { op: "start", task: "do the thing" });
+    await m.manager.start(m.say("do the thing"), { op: "start" });
     await m.toolAnswer(TRANSLATED, [["дослідження"], ["Так"], ["легка"]]);
     assert.deepEqual(m.calls[1]?.context.classification, { kind: "research", writes: true, difficulty: "light" });
   }
   {
     // translated conflict: translated "change" + "Ні" -> only the kind comes back, and its translated re-ask is matched too
     const m = make([ok(needsInputDoc()), ok(decidedDoc({ kind: "debug", writes: false, difficulty: "light" }))]);
-    await m.manager.start(m.say("do the thing"), { op: "start", task: "do the thing" });
+    await m.manager.start(m.say("do the thing"), { op: "start" });
     const again = await m.toolAnswer(TRANSLATED, [["зміна"], ["Ні"], ["легка"]]);
     assert.deepEqual(again.metadata.questions.map((q) => q.header), ["Task kind"], again.output);
     const reasked = [{ question: "Який це вид завдання? Запитано знову.", header: "Тип завдання", options: ["дослідження", "рев'ю", "план", "налагодження"].map((label) => ({ label })) }];

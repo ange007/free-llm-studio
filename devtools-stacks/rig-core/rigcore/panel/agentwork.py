@@ -1,8 +1,6 @@
 """Authenticated room result delivery and automatic cleanup of explicitly temporary projects."""
 import os
-import re
 import shutil
-import subprocess
 import threading
 import time
 import urllib.parse
@@ -244,58 +242,8 @@ def deletion_guard(cid, archived_sha=None):
             yield
 
 
-def _branch_tip(project, branch):
-    """The sha `branch` points at in `project` on this host, "" when it cannot be read (no branch, no repository): the
-    `final_head` of the terminal record is best-effort, exactly as the panel's own git runner answered it before - a room
-    whose branch is gone records no head, it does not refuse the delete. On the host through the one non-legacy projects
-    root (`config.projects_root`): the terminal record must not grow a fresh dependency on the review-server shim."""
-    folder = os.path.join(config.projects_root(), project)
-    try:
-        out = subprocess.run(["git", "-c", "safe.directory=" + folder, "-C", folder,
-                               "rev-parse", "--verify", "refs/heads/" + branch],
-                              capture_output=True, text=True, timeout=60)
-        return out.stdout or ""
-    except Exception:                                          # noqa: BLE001
-        return ""
-
-
-def _save_terminal(cid, tags):
-    goal = stores.goal(cid)
-    tags = tags or {}
-    if not goal and work.terminal_result(store(), cid):
-        return  # a repeated delete may have only the Canvas tags left
-    projects = records.row_projects(goal) or work.projects_of(tags)
-    task = goal.get("task") or tags.get("task") or ""
-    if not projects and not task:
-        return
-    branch = goal.get("branch") or tags.get("branch") or ""
-    head = goal.get("merged_head") or ""
-    if (not head and len(projects) == 1 and branch and not (places.superseded_why(goal) or places.ended_reason(goal, tags))
-            and not os.path.isabs(projects[0]) and ".." not in projects[0].split("/")):
-        tip = _branch_tip(projects[0], branch).strip()
-        if re.fullmatch(r"[0-9a-f]{40}", tip):
-            head = tip
-    landing = goal.get("merged_commit") or ""
-    if landing:
-        for merge in reversed(goal.get("merge_records") or []):
-            match = next((sha for sha in merge.get("shas", []) if sha.startswith(landing)), "")
-            if match:
-                landing = match
-                break
-    work.save_terminal(store(), cid, dict(
-        projects=projects, task=task, branch=branch, final_head=head, landing_sha=landing,
-        parent=goal.get("inherit_of") or goal.get("review_of") or tags.get("inheritof") or tags.get("reviewof") or "",
-        outcome=goal.get("outcome") or "", review_verdict=goal.get("review_verdict") or "",
-        review_head=goal.get("review_ok_head") or goal.get("review_head") or "",
-        check_evidence=goal.get("check_evidence"),
-        suite_gate={"branch_head": goal.get("test_head") or "", "green": goal.get("test_green"),
-                    "unmeasured_branch_head": goal.get("test_unmeasured_head") or ""},
-    ))
-
-
-def before_delete(cid, archived_sha=None, tags=None):
-    """Capture the terminal record and any tracked artifact before Canvas removes the room."""
-    _save_terminal(cid, tags)
+def before_delete(cid, archived_sha=None):
+    """Normal room GC must also capture temporary results; a failed capture refuses deletion."""
     path = os.path.join(store(), "projects.json")
     owned = fs.read_json(path, {}, dict)
     tracked = fs.read_json(os.path.join(store(), "rooms.json"), {}, dict)

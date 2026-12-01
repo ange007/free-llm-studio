@@ -13,13 +13,11 @@ num_ctx 8192 needs about 4645 MB ...; the host has 3919 MB available", and four 
   3. the gateway's own reading of the refusal holds the account out until the 1st
   4. a memory refusal is a refusal of that model, held for MEMORY_HOLD (not a day), keyless runtime included; a 429 is not one
 """
-import atexit
 import calendar
 import importlib.machinery
 import importlib.util
 import json
 import os
-import shutil
 import sys
 import tempfile
 import time
@@ -28,7 +26,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 sys.path[:0] = [os.path.join(ROOT, "lib"), os.path.join(ROOT, "litellm")]
 SCRATCH = tempfile.mkdtemp(prefix="spent-month-")
-atexit.register(shutil.rmtree, SCRATCH, ignore_errors=True)
 os.environ["PROVIDER_REGISTRY"] = os.path.join(ROOT, "litellm", "providers-registry.json")
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
 os.environ["QUOTA_GATE_DIR"] = SCRATCH

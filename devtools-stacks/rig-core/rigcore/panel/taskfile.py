@@ -4,9 +4,7 @@ The task page (docs/research/panel-redesign-2026-10-04/design.md, 1.3 and the Re
 only a person can: change an assumption the scout chose, record a decision, send a task back, run a task whole instead
 of split. Each is a small edit to the file's text, and each lands the way the scout's own writes do: one commit on the
 project's working branch, through a commit built with a scratch index and `merge --ff-only` (`rigcore.split.commit_files`) - the owner's
-checkout is never written by hand, and a file with uncommitted edits is refused by name. A project cut over to the task store
-(design 2026-10-23, C1/W1) commits it in `rigcore.common.taskstore` instead: one store commit, the base branch untouched, the
-blob the file was read at as the expected one.
+checkout is never written by hand, and a file with uncommitted edits is refused by name.
 
 The text edits are pure (`text -> text`, or `None` with a reason); `edit` reads the file and commits the result.
 """
@@ -16,7 +14,6 @@ import time
 
 import rigcore.common.ladder as _ladder
 import rigcore.common.taskfile as _taskfile
-import rigcore.common.taskstore as _taskstore
 from rigcore import split as _split
 
 SPLIT_BY_PERSON = "wants a split by a person"      # the `blocked_on:` rigcore.split writes when it cannot plan the split
@@ -83,12 +80,7 @@ def edit(root, how, task, scratch_base, date="", **args):
     """Change `docs/TASKS/<task>.md` under `root` and commit it. `how`: `assume` (`index`, `text`), `whole`, `clear` (writes `cleared_on:` with `date`: the owner's lever for a park or the
     per-day cap, used once - `editsig.cleared_used`), `note` (`text`, `reopen`). Returns `(sha, "")` or `("", why)`; nothing is written when the edit is refused."""
     rel = "docs/TASKS/%s.md" % task
-    store = _taskfile.cut_over(root)
-    if store:
-        blob, found = _taskstore.store_read(root, rel)
-        text = found or ""
-    else:
-        blob, text = "", _taskfile.read_task(os.path.join(root, *rel.split("/")), 10 ** 8)[1]
+    text = _taskfile.read_task(os.path.join(root, *rel.split("/")), 10 ** 8)[1]
     if not text:
         return "", "no such open task file"
     if how == "assume":
@@ -111,8 +103,6 @@ def edit(root, how, task, scratch_base, date="", **args):
         return "", "unknown edit"
     if new is None:
         return "", why
-    if store:                                                # the store is the one writer for a cut-over project (design C1/W1)
-        return _taskstore.commit_copy(root, {rel: (blob or _taskstore.NEW, new)}, message)
     return _split.commit_files(root, scratch_base, "owner-%s-%s" % (how, task), {rel: new}, message)
 
 

@@ -11,17 +11,14 @@ minutes - until the hour ended. Plain assertions, offline: `python3 tests/proxy-
   1. the planner writes `general_settings.scheduled_job_stagger.enabled: false` once, and keeps an operator's own value
   2. why: wall-clock arithmetic on a zone-aware time in the repeated hour goes back an hour
 """
-import atexit
 import datetime
 import os
-import shutil
 import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 WORK = tempfile.mkdtemp(prefix="proxy-stagger-")
-atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 os.environ["LITELLM_CONFIG"] = os.path.join(WORK, "config.yaml")
 os.environ["FREE_LLM_ETC"] = WORK
 os.environ.setdefault("PROVIDER_REGISTRY", os.path.join(ROOT, "litellm", "providers-registry.json"))

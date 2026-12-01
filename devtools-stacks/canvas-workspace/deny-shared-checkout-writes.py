@@ -263,8 +263,8 @@ def main():
             if other:
                 base, project = other
                 rel = os.path.relpath(path, base)
-                if (rel == "docs/TASKS" or rel.startswith("docs/TASKS" + os.sep)) and not canvasroots.tasks_copy_closed(path):
-                    continue                            # the one cross-project case this guard leaves open - unless the copy is read-only (C4 rule 3)
+                if rel == "docs/TASKS" or rel.startswith("docs/TASKS" + os.sep):
+                    continue                            # the one cross-project case this guard leaves open
                 print(json.dumps({
                     "decision": "deny",
                     "reason": (

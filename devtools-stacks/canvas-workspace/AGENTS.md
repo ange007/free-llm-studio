@@ -14,8 +14,8 @@ know which project a change belongs to, read its rules before editing anything.
 | `components/*` | shared Vue packages (EFI, block-builder, image-crop) and older standalone bits | as above |
 | `free-llm/` | notes on the LLM/agent stack itself (`setup.md`, `log.md`, `shared-map.md`) | — |
 
-Leftovers at this level are not projects and not worth reading: `git/`, `*_files.txt`,
-`composer.json`/`composer.lock`, `README-mega-sync.md`.
+Anything else at this level that is not a project (`README-mega-sync.md`, an old stray file) is not worth
+reading, and nothing new goes here: the root holds project directories only.
 
 **Never guess who uses shared code.** `free-llm/shared-map.md` is generated from the projects and lists
 every consumer of every shared package, including transitive chains. Read it first; grepping for imports
@@ -39,6 +39,8 @@ remove_app(name="my-thing")                  # stops and deletes the stack, keep
 built front-end in `dist/` answers at `/dist/`. These are dev servers: no restart policy, being stopped
 is normal.
 
-This tree is two-way synced between machines, so anything created here propagates. No scratch files at
-the root of a project, and nothing enters git without the user asking — a hook refuses git writes, and
+This tree is two-way synced between machines, so anything created here propagates. **Never write a file
+in the projects root, or in a project's root, unless the task names it.** Plans and notes go in the
+project's `docs/plans/`; scratch goes in `mktemp -d` and is removed when you finish (also when it fails).
+A hook refuses new files directly in the projects root. Nothing enters git without the user asking — a hook refuses git writes, and
 that refusal is the rule working, not a bug to route around.

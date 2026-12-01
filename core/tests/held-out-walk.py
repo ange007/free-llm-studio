@@ -16,10 +16,8 @@ About 350 room calls failed that way. Plain assertions, no pytest, no litellm, n
   4. a walk the router emptied by itself (a link at its rpm, owner decision C) and one with a live upstream failure still back off and walk again
 """
 import asyncio
-import atexit
 import importlib
 import os
-import shutil
 import sys
 import tempfile
 import time
@@ -28,7 +26,6 @@ import types
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 WORK = tempfile.mkdtemp(prefix="held-out-walk-")
-atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 os.environ["LITELLM_CONFIG"] = os.path.join(WORK, "config.yaml")
 os.environ["LITELLM_POLICY"] = os.path.join(WORK, "providers.yaml")
 os.environ["QUOTA_GATE_DIR"] = WORK

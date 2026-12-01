@@ -4,18 +4,15 @@
 Offline: `python3 tests/paid-lanes-refuse-other-keys.py`. A fake gateway stands in for the LiteLLM admin API; the door's key check is stubbed.
 """
 import asyncio
-import atexit
 import importlib.machinery
 import importlib.util
 import os
-import shutil
 import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 WORK = tempfile.mkdtemp(prefix="paid-key-")
-atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 os.environ["FREE_LLM_ETC"] = WORK
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
 os.environ["HOOKS_ENV"] = os.path.join(WORK, "none.env")

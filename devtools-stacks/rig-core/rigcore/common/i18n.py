@@ -84,7 +84,7 @@ MSG_EN = {
         "check on disk whatever you're relying on:\n\n%s"
     ),
     'reread_item': '- %s: %d times',
-    'rereading_files': 'You opened these files over and over:\n%s\nWrite what you learned into `docs/TASKS/plans/PLAN-<task>.md`; it survives condensation. Then open only line ranges: `rg -n <symbol> <file>`, then `view` with `view_range`.',
+    'rereading_files': 'You opened these files over and over:\n%s\nWrite what you learned into `docs/plans/PLAN-<task>.md`; it survives condensation. Then open only line ranges: `rg -n <symbol> <file>`, then `view` with `view_range`.',
     'condense_history_header': '\n\nWhat I asked in this conversation, oldest first:\n',
     'condense_gaps': '\n\nThe summary of your condensed history lost: %s. Exactly as your task record has them (use these as written, not as you remember them):\n%s',
     'condense_reminder': 'Reminder after the history was condensed. The task has not changed:\n\n%s%s\n\nDo not redo finished work: check on disk what exists, then continue.',
@@ -93,7 +93,7 @@ MSG_EN = {
     'no_tool_call_stopped': 'You described an action but called no tool. The turn ended. Call the tool now.',
     'tools_rejected_schema': '%d tool calls in a row were rejected by the schema. Example: %s The conversation now runs on a stronger model. Repeat the last step with every required field (`file_editor` needs `path` and `command`).',
     'ladder_to_code': 'The plan is saved: %d items. This conversation now runs on the code model. Do not start yet: ask me one question, whether to start now, with the options on separate lines, and wait for my answer.',
-    'ladder_save_plan': 'Before you implement, save the plan in `docs/TASKS/plans/PLAN-<task>.md` as `- [ ]` items: one step each, with the files it touches. Do not start the implementation yet.',
+    'ladder_save_plan': 'Before you implement, save the plan in `docs/plans/PLAN-<task>.md` as `- [ ]` items: one step each, with the files it touches. Do not start the implementation yet.',
     'ladder_to_review': 'You finished on the code model. This conversation now runs on the review model: re-read your own diff as if someone else wrote it - what breaks, which cases are not covered, where the tests lie. Fix what you find and say what you fixed.',
     'unfinished_tracker': 'The task is not closed: items remain in the tracker:%s%s%sContinue with them. An item no longer needed or not working out: mark it and say why. Do not stop silently.',
     'loop_head_identical': 'You repeated the same action %d times: %s',

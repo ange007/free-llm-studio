@@ -5,26 +5,19 @@
 # that command does not exist yet — it lives in the mirror. So between "the mirror is here" and "there is
 # something to deploy with" there was a gap everybody closed by hand, each in their own way.
 #
-# It does exactly three things: checks the prerequisites, puts the host scripts into /usr/local/bin (their
-# Python modules into /usr/local/lib, where `oh-provision` keeps them), lays the Core's `envfile.py` and
-# `filestore.py` beside the config reader, and hands over to `oh-provision`, which knows how to do the rest.
+# It does exactly three things: checks the prerequisites, puts the host scripts into /usr/local/bin, and
+# hands over to `oh-provision`, which knows how to do the rest.
 #
 # By default it is a dry run: it shows what it would do and changes nothing.
 #
 #   ./bootstrap.sh                 look
 #   ./bootstrap.sh --apply         do it
 #   ./bootstrap.sh --apply --root /mnt/mega/Domains    if the projects are not where the mirror is
-#
-# Where it installs and which config file it writes are settings, not edits: a host that lays the rig into
-# another root (a rebuild drill from an empty system, a test of a clean install) exports RIG_BIN, RIG_LIB and
-# RIG_CONF and nothing else about the run changes. A live host exports nothing and gets these three.
 set -u
 
 MIRROR_ROOT="$(cd "$(dirname "$0")" && pwd)"
 SCRIPTS="$MIRROR_ROOT/devtools-stacks/host-scripts"
-BIN="${RIG_BIN:-/usr/local/bin}"
-LIB="${RIG_LIB:-/usr/local/lib}"
-CONF="${RIG_CONF:-/etc/rig.conf}"     # the same name `rigconf.py` and `oh-provision` read
+BIN=/usr/local/bin
 APPLY=0
 FORCE=0
 PROJECTS_ROOT=""
@@ -93,7 +86,7 @@ echo "== 0b. docker buildx >= 0.17.0"
 # not assumed). A pinned, checksummed static binary goes there instead of a package.
 BUILDX_MIN=0.17.0
 BUILDX_PIN=0.37.1
-BUILDX_DIR="$LIB/docker/cli-plugins"
+BUILDX_DIR=/usr/local/lib/docker/cli-plugins
 BUILDX_BIN="$BUILDX_DIR/docker-buildx"
 
 buildx_ver() {   # the bare X.Y.Z docker buildx itself reports right now, or empty if none answers
@@ -141,9 +134,7 @@ fi
 echo
 echo "== 1. Host scripts -> $BIN"
 
-# `.conf` and `.example` are configuration, not commands: `oh-provision` puts those where they live. A
-# `.py` host script goes to $LIB, the same destination `oh-provision` step 2 gives it: `rigconf.py` is
-# imported, and a second copy in $BIN was one more stale copy to answer "where is rigconf?".
+# `.conf` and `.example` are configuration, not commands: `oh-provision` puts those where they live.
 copied=0
 skipped=0
 for f in "$SCRIPTS"/*; do
@@ -152,25 +143,20 @@ for f in "$SCRIPTS"/*; do
         *.conf|*.conf.example|rig.conf) continue ;;
     esac
     [ -f "$f" ] || continue
-    case "$name" in
-        *.py) dest="$LIB/$name" ;;
-        *)    dest="$BIN/$name" ;;
-    esac
-    if [ -f "$dest" ] && cmp -s "$f" "$dest"; then
+    if [ -f "$BIN/$name" ] && cmp -s "$f" "$BIN/$name"; then
         continue
     fi
     # A live rig is not something to restore over blindly. If the file on the host is newer than the
     # mirror's, it was edited here and `stacks-backup` has not collected the change yet: copying would
     # erase it. The same caution `oh-provision` applies to existing stacks.
-    if [ -f "$dest" ] && [ "$dest" -nt "$f" ] && [ "$FORCE" != 1 ]; then
+    if [ -f "$BIN/$name" ] && [ "$BIN/$name" -nt "$f" ] && [ "$FORCE" != 1 ]; then
         bad "$name on the host is newer than the mirror — skipped (--force to overwrite)"
         skipped=$((skipped + 1))
         continue
     fi
-    todo "$name -> $dest"
+    todo "$name"
     if [ "$APPLY" = 1 ]; then
-        mkdir -p "$(dirname "$dest")"
-        install -m 755 "$f" "$dest" || bad "failed to install: $name"
+        install -m 755 "$f" "$BIN/$name" || bad "failed to install: $name"
     fi
     copied=$((copied + 1))
 done
@@ -178,43 +164,7 @@ done
 [ "$skipped" != 0 ] && say "skipped as newer on the host: $skipped — those are edits the mirror does not have yet"
 
 echo
-echo "== 1b. the parser's helpers -> $LIB"
-
-# `oh-provision` reads /etc/rig.conf through rigconf.py, and rigconf.py imports envfile.py, which
-# imports filestore.py: on a fresh host none of them are in $LIB yet, and a run reads the
-# installed copy first anyway (2026-11-30 P1). Bootstrap lays the chain before it hands over:
-# rigconf.py is a host script of the mirror (the loop above), and envfile.py + filestore.py are Core
-# files, from the checked-out Core beside this mirror - the real ones, never a mock, never another host's
-# private copy.
-CORE="$MIRROR_ROOT/core"
-PARSER_HELPERS_MISSING=0
-for helper in envfile.py filestore.py; do
-    if [ ! -f "$CORE/lib/$helper" ]; then
-        bad "no $helper at $CORE/lib - oh-provision's config reader (and its key-writing step 5b) call it"
-        bad "put the Core checkout beside this mirror ($CORE, pinned by core.pin) and run this again"
-        PARSER_HELPERS_MISSING=1
-    fi
-done
-if [ ! -f "$SCRIPTS/rigconf.py" ]; then
-    bad "no rigconf.py in the mirror: $SCRIPTS/rigconf.py"
-    bad "oh-provision cannot read $CONF without it — oh-provision refuses before it changes anything"
-    PARSER_HELPERS_MISSING=1
-fi
-if [ "$PARSER_HELPERS_MISSING" != 1 ]; then
-    for helper in envfile.py filestore.py; do
-        if [ ! -f "$LIB/$helper" ] || ! cmp -s "$CORE/lib/$helper" "$LIB/$helper"; then
-            todo "$helper -> $LIB/$helper (from the Core beside the mirror)"
-            if [ "$APPLY" = 1 ]; then
-                mkdir -p "$LIB"
-                install -m 755 "$CORE/lib/$helper" "$LIB/$helper" || bad "failed to install: $helper"
-            fi
-        else
-            say "$helper is already here and unchanged"
-        fi
-    done
-fi
-
-echo "== 2. $CONF"
+echo "== 2. /etc/rig.conf"
 
 # One place per fact, and one place that knows what the facts are. This step used to write
 # PROJECTS_ROOT and nothing else, so KIT_DIR — which the live file documents and `shared-map-gen`,
@@ -379,24 +329,24 @@ rig_apphost_derive() {
 }
 RIG_APPHOST="$(rig_apphost_derive)"
 
-if [ -f "$CONF" ]; then
-    say "already here: $(grep -c '' "$CONF") lines — only missing variables are added"
+if [ -f /etc/rig.conf ]; then
+    say "already here: $(grep -c '' /etc/rig.conf) lines — only missing variables are added"
 else
-    todo "create $CONF"
+    todo "create /etc/rig.conf"
     if [ "$APPLY" = 1 ]; then
         {
           echo "# What makes this rig different from another one just like it. Read both from bash"
-          echo "# (\`. $CONF\`) and from python (\`import rigconf\`). An environment variable of the"
+          echo "# (\`. /etc/rig.conf\`) and from python (\`import rigconf\`). An environment variable of the"
           echo "# same name overrides the value from here."
           echo "#"
           echo "# Without this file the scripts run on the values they were written with — so adding a new"
           echo "# rig comes down to these few lines rather than edits in ten places."
-        } > "$CONF"
+        } > /etc/rig.conf
     fi
 fi
 
 for v in PROJECTS_ROOT KIT_DIR WORKSPACE_ROOT APP_HOST_PROJECTS_ROOT LITELLM_URL CANVAS_LANES SK_MCP_URL WEBSEARCH_MCP_URL APPHOST DEFAULT_LANG DEV_DOMAIN DEMO_DOMAIN; do
-    if [ -f "$CONF" ] && grep -qE "^[[:space:]]*(export[[:space:]]+)?$v=" "$CONF"; then
+    if [ -f /etc/rig.conf ] && grep -qE "^[[:space:]]*(export[[:space:]]+)?$v=" /etc/rig.conf; then
         continue
     fi
     # The one variable that names another machine, when nothing on this host names it. Writing an empty
@@ -404,15 +354,15 @@ for v in PROJECTS_ROOT KIT_DIR WORKSPACE_ROOT APP_HOST_PROJECTS_ROOT LITELLM_URL
     # answer would append a second assignment of the same name and sh would take the last — the exact
     # duplicate-line defect rig-stack-env records against itself. Say it instead.
     if [ "$v" = APPHOST ] && [ -z "$RIG_APPHOST" ]; then
-        say "$CONF: APPHOST not written — nothing on this host names the application host yet."
+        say "/etc/rig.conf: APPHOST not written — nothing on this host names the application host yet."
         say "  it is the machine serverkit-mcp's id_sk is authorised on, and oh-verify-infra skips its"
         say "  first check until it is set. Export APPHOST=<ip> before this run, or put SK_SSH_HOST in"
         say "  /opt/stacks/serverkit-mcp/.env (oh-provision step 5c names it) and run this again."
         continue
     fi
-    todo "$CONF: $(rig_conf_stanza "$v" | tail -1)"
+    todo "/etc/rig.conf: $(rig_conf_stanza "$v" | tail -1)"
     if [ "$APPLY" = 1 ]; then
-        { echo; rig_conf_stanza "$v"; } >> "$CONF"
+        { echo; rig_conf_stanza "$v"; } >> /etc/rig.conf
     fi
 done
 
@@ -434,5 +384,5 @@ echo "What this script does not do (and no script will do for you):"
 say "it does not mount the mirror, obtain the bot token or the LLM keys,"
 say "does not create DNS/traefik routes, and does not clone the projects into /workspace."
 say "it cannot know your gateway's address either: export LITELLM_URL=http://host:4000"
-say "before this run, or correct LITELLM_URL in $CONF afterwards."
+say "before this run, or correct LITELLM_URL in /etc/rig.conf afterwards."
 say "Those are steps 1-3 in SETUP-NEW-RIG.md, which also says where to get them."

@@ -30,7 +30,6 @@ from rigcore import git as _git
 from rigcore import notify as _notify
 from rigcore import records as _records
 import rigcore.review.brief as _brief
-import rigcore.review.carryblock as _carryblock
 import rigcore.review.independence as _independence
 import rigcore.review.lifecycle as _lifecycle
 import rigcore.review.packet as _packet
@@ -116,7 +115,7 @@ def pending_reviewer(row, started, now=None):
 def review_refused(cid, projects=None, branch=None):
     """Why another reviewer must not be started for this task - or "" when one may be.
 
-    Five rules, and deliberately not a sixth.
+    Four rules, and deliberately not a fifth.
 
     *Nothing to read.* `branch_is_empty` is the bridge's own count of what the branch holds over the
     base (`branch_load`, `rev-list --count "$BASE"..<branch>`) - the same answer the overseer already
@@ -132,13 +131,6 @@ def review_refused(cid, projects=None, branch=None):
     *Red check or suite.* The task's own check, or the suite (`review.green_suite`), is red at this head (`gate.check.red_at_head`): goal-watch
     hands its output to the room, and review starts once it is green. 16 of 135 rounds ran on a red check (one room had ten in six hours);
     90 of 587 on a red suite (2026-11-03).
-
-    *An open blocker nothing proved here.* The last attempt left one concrete blocker open - the gate's own red line, or a
-    blocker finding of its review - and the declared check that closes it has no green the runner attested for THIS head
-    (`review.carryblock.unproven_on_head`, over `common.runverdict.acceptance_proven`). Measured by the room audit of 2026-11-29
-    (studio-room-check-evidence): an overlay retry passed its broad checks and reached a full review cycle while the caller
-    its review named was never changed. The retry paths say the same thing in the brief (`carryblock.acceptance_note`), and
-    this door is what makes it matter: no reader until that one command is green on this head.
 
     And not: "the task room ended in `error`". That was the tempting fourth rule and it is wrong.
     Measured on this rig the day this was written, all five task rooms were `error` or `paused`, and
@@ -163,16 +155,6 @@ def review_refused(cid, projects=None, branch=None):
     red = _check.red_at_head(row, head)
     if red:
         return red
-    # *A blocker nothing proved on this head.* The last attempt left one concrete blocker open and its acceptance check
-    # (`carryblock.blocker_of`: the gate's red line, or the blocker a review named) has no green the runner attested for
-    # this head. The room audit of 2026-11-29 (studio-room-check-evidence) measured a retry reach a full review cycle
-    # over broad green checks while the caller the finding named was never changed on the new head: a reader would have
-    # approved work the finding said was wrong. The broad suite is not the proof, and neither is a room's word - only
-    # `runverdict.acceptance_proven` is, and a rule that refuses nothing when the head is unknown keeps this from
-    # blocking a review on a measurement the rig never made.
-    if _carryblock.unproven_on_head(row, head):
-        what, check = _carryblock.blocker_of(row)
-        return _i18n.t("review.reviewer.refuse_open_blocker", branch=branch, what=what, check=check, head=str(head)[:8])
     started = reviewers_of(cid, branch)
     pending = pending_reviewer(row, started)
     if pending:
@@ -433,8 +415,7 @@ def start_reviewer(cid, projects, branch, title=None):
     else:
         # Locked for the review and the preview and merge after it: it stays locked until the branch merges or is
         # abandoned (`merge.finish`, `git.drop_empty_branch`), so `rig-worktree-gc` cannot remove it from under them.
-        tree_ok, tree_why = _git.ensure_task_tree(home, projects, branch, lock="review of %s, branch unmerged" % str(cid)[:8],
-                                                 task=str((_records.recall_goal(cid) or {}).get("task") or ""))
+        tree_ok, tree_why = _git.ensure_task_tree(home, projects, branch, lock="review of %s, branch unmerged" % str(cid)[:8])
     if not tree_ok:
         _common.log("review:", "%s: not starting a reviewer - %s" % (str(cid)[:8], tree_why))
         try:

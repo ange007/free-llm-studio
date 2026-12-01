@@ -14,10 +14,8 @@ Plain assertions, no pytest, no litellm, no network, nothing under /etc/litellm:
   4. the walk ends there: chain_deadline opens no further attempt, and its error says what the clock did
 """
 import asyncio
-import atexit
 import importlib
 import os
-import shutil
 import sys
 import tempfile
 import time
@@ -26,7 +24,6 @@ import types
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 WORK = tempfile.mkdtemp(prefix="stream-chain-cut-")
-atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 os.environ["LITELLM_CONFIG"] = os.path.join(WORK, "config.yaml")
 os.environ["FREE_LLM_ETC"] = WORK
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")

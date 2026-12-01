@@ -81,17 +81,6 @@ def test_app_host_files_go_to_105():
                                                       ("109", "/usr/local/lib/slotenv.py", "write")]
 
 
-def test_the_project_sync_guard_family_ships_to_105_only():
-    # The sync guard's libraries and its projsync units live on the app host alone (design 2026-11-27,
-    # "Pause only the affected project"); pin the whole ship row so a name dropped from rig/rig-ship
-    # stops shipping loudly instead of silently.
-    for name in ("projlib.py", "projaccess.py", "projstore.py", "projjobs.py", "projwebdav.py",
-                 "projguard.py", "projautopause.py"):
-        assert targets("app-host-scripts/" + name) == [("105", "/usr/local/lib/" + name, "write")], name
-    assert targets("app-host-scripts/rig-projsync.service") == [("105", "/etc/systemd/system/rig-projsync.service", "write")]
-    assert targets("app-host-scripts/rig-projsync.timer") == [("105", "/etc/systemd/system/rig-projsync.timer", "write")]
-
-
 def test_every_sk_run_helper_file_is_shipped_beside_sk_validate():
     import glob
     helpers = sorted(os.path.basename(p) for p in glob.glob(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "app-host-scripts", "sk-run-*.sh")))

@@ -18,8 +18,6 @@ import sys
 
 import conftest
 
-import rigcore.common.prompts as prompts
-
 HOOKS = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "canvas-workspace")
 SKILL = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "oh-skills", "01-workspace.md.tmpl")
 PRE_FIX = "3da4c7b"
@@ -90,7 +88,7 @@ def test_no_model_facing_fix_text_shows_a_command_the_hook_refuses(bridge):
 
 def test_the_fix_texts_give_the_commands_that_work_instead(bridge):
     texts = _model_fix_texts(bridge.module)
-    assert "`rm PLAN.md`" in texts["hygiene"] and prompts.PLAN_DIR + "/" in texts["hygiene"]
+    assert "`rm PLAN.md`" in texts["hygiene"] and "docs/plans/" in texts["hygiene"]
     assert "`git show main:tests/Feature/ATest.php > tests/Feature/ATest.php`" in texts["pre_review"]
     assert "install_deps(app, worktree)" in texts["pre_review"]
     assert "The rig already squash-merged branch" in texts["conflict_brief"]
@@ -138,35 +136,27 @@ def test_the_pre_fix_texts_were_refused_so_this_test_bites():
 
 # ------------------------------------------------------------------------------------------ one plan path
 
-def test_hygiene_never_flags_a_plan_where_the_skill_says(bridge):
-    """The plan path moved with `prompts.PLAN_DIR` (bookkeeping design 2026-10-23, C1): `docs/plans/` -> `docs/TASKS/plans/`.
-    Both are the room's own plan: a branch that kept the old path is not punished for it (`prompts.is_plan_dir`)."""
+def test_hygiene_never_flags_a_plan_under_docs_plans(bridge):
     m = bridge.module
-    plan = prompts.PLAN_DIR + "/PLAN-vicus-prod-47.md"
-    assert m.is_plan_path(plan)
     assert m.is_plan_path("docs/plans/PLAN-vicus-prod-47.md")
     assert not m.is_plan_path("PLAN.md") and not m.is_plan_path("docs/PLAN.md")
-    assert not m.is_plan_path("docs/TASKS/done/x.md")
-    stdout = ("===STATUS===\nA\t%s\nA\tPLAN.md\n"
-              "===NUMSTAT===\nTXT\t3\t0\t%s\nTXT\t3\t0\tPLAN.md\n"
-              "===IGNORED===\n%s\n===END===\n" % (plan, plan, plan))
+    stdout = ("===STATUS===\nA\tdocs/plans/PLAN-vicus-prod-47.md\nA\tPLAN.md\n"
+              "===NUMSTAT===\nTXT\t3\t0\tdocs/plans/PLAN-vicus-prod-47.md\nTXT\t3\t0\tPLAN.md\n"
+              "===IGNORED===\ndocs/plans/PLAN-vicus-prod-47.md\n===END===\n")
     bridge.router.routes["oh_post:/bash/execute_bash_command"] = lambda body: {"stdout": stdout}
     m.hygiene_task_names_file = lambda cid, name: False
     findings, err = m.hygiene_scan_project("cid", "vicus", "task/x")
     paths = [f["path"] for f in findings]
     assert "PLAN.md" in paths                                   # a root plan is still junk
-    assert not any(m.is_plan_path(p) for p in paths)           # the plan the skill asks for never is
+    assert not any(p.startswith("docs/plans/") for p in paths)  # the plan the skill asks for never is
 
 
-def test_every_text_that_asks_for_a_plan_names_the_one_plan_path(bridge):
-    """Not a literal: the guard asks the code where the plan goes (`prompts.PLAN_DIR`) and holds every model-facing
-    text to it. It was written for a text naming a root `PLAN*.md`; it kept its bite when the path moved."""
-    want = prompts.PLAN_DIR
+def test_every_text_that_asks_for_a_plan_names_docs_plans(bridge):
     texts = [io_read(SKILL), io_read(os.path.join(HOOKS, "dedupe-reads.py"))]
     texts += [bridge.module.MSG_EN[k] for k in bridge.module.MODEL_KEYS if k in bridge.module.MSG_EN]
     for text in texts:
         for found in re.findall(r"[\w./<>-]*PLAN[\w.<>*-]*\.md", text):
-            assert found.startswith(want + "/PLAN-"), (found, want)
+            assert found.startswith("docs/plans/PLAN-"), found
 
 
 def io_read(path):

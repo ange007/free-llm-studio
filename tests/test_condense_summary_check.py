@@ -111,7 +111,7 @@ def test_a_summary_that_lost_the_id_and_the_branch_is_corrected_in_the_one_messa
     assert stage_goal in text and "lost: the task id, the DONE WHEN check, the task branch and open plan items" in text
     assert "TASK pie-js-32-s2-cache: Cache the lower stack" in text and 'spec="src/__tests__/a.spec.js"' in text
     assert "Task branch: " + BRANCH in text and "- [ ] Repair paint cache invalidation" in text
-    assert room.reads == ["/workspace/.worktrees/22514e8d/pie-js/%s" % prompts.plan_path("pie-js-32-s2-cache")]
+    assert room.reads == ["/workspace/.worktrees/22514e8d/pie-js/docs/plans/PLAN-pie-js-32-s2-cache.md"]
     assert room.stage["goal_pin_at"] == "t1"
     assert nudges.goal_after_condense("k", "c0ffee", room.evs) is False, "once per condensation"
 

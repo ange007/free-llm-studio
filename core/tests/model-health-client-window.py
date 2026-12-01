@@ -12,18 +12,15 @@ the step `window` was read over; 0 when no step read ok. Offline: the spend-log 
   3. the 30 and 120 steps answered and 360 did not: 120
   4. no fast step answered: 0 (the fallback window has no client count at all)
 """
-import atexit
 import importlib.machinery
 import importlib.util
 import os
-import shutil
 import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 WORK = tempfile.mkdtemp(prefix="model-health-window-")
-atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 os.environ["LITELLM_CONFIG"] = os.path.join(WORK, "config.yaml")
 os.environ["FREE_LLM_ETC"] = WORK
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")

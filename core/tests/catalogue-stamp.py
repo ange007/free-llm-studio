@@ -10,11 +10,9 @@ Claims:
   4. stamping twice changes nothing; the stamp reads the owner's free accounts it is given
   5. the writers of the catalogue call it (`model-catalog`, `provider-discover`)
 """
-import atexit
 import copy
 import json
 import os
-import shutil
 import sys
 import tempfile
 
@@ -24,7 +22,6 @@ sys.path[:0] = [os.path.join(ROOT, "lib"), os.path.join(ROOT, "litellm")]
 os.environ["PROVIDER_REGISTRY"] = os.path.join(ROOT, "litellm", "providers-registry.json")
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
 os.environ["PROVIDER_REGISTRY_LOCAL"] = os.path.join(tempfile.mkdtemp(prefix="catalogue-stamp-"), "none.json")
-atexit.register(shutil.rmtree, os.path.dirname(os.environ["PROVIDER_REGISTRY_LOCAL"]), ignore_errors=True)
 
 import catalogue_stamp                                       # noqa: E402
 import identity                                              # noqa: E402

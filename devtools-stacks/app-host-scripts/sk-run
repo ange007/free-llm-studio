@@ -512,7 +512,7 @@ run() {
   [ -z "$SK_SUITE" ] || suite_header "$SK_SUITE" "${WT_DIR:-$(app_source "$app")}"
   # A suite names what it tested: the commit, and the uncommitted paths of the tree when there are some (tree_report_head).
   case "$verb" in
-    tests|phpunit|unit|e2e|suite|npm)
+    tests|phpunit|unit|e2e|suite)
       if [ -n "${WT_DIR:-}" ]; then tree_report_head "$WT_DIR" "room's tree"; else tree_report_head "$(app_source "$app")" "canonical tree"; fi ;;
   esac
   timeout "$MAX_SECONDS" "$@" 2>&1
