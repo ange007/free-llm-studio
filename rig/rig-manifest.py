@@ -184,7 +184,10 @@ HOST_SCRIPTS = [
     ("stacks-backup", "write the stacks back to the mirror"),
     ("env-backup", "version the .env files nothing else keeps a copy of"),
     ("mega-revert-watch", "catch a stale mirror sync silently reverting tracked files"),
-    ("shared-perms-guard", "keep the shared tree readable by the application containers"),
+    # shared-perms-guard is not here: it lives in devtools-stacks/app-host-scripts, which travels as a
+    # whole directory by its own include row. Named here it looked under the wrong directory and the
+    # build reported it MISSING while the very next include line copied it in - a false alarm in the
+    # one log line that exists to name real missing files.
     ("site-watch", "notice when a project site stops answering"),
     ("site-watch.conf.example", "and what to point it at"),
     ("litellm-usage-push", "carry the gateway's usage snapshot to the mirror the dashboard reads"),
@@ -238,13 +241,16 @@ UNITS = [
     ("model-watch-notify.timer", "on a schedule"),
     ("rig-host-memory.service", "the hypervisor's memory snapshot into the gateway"),
     ("rig-host-memory.timer", "every 10 minutes"),
-    ("litellm-engine-watch.service", "photograph pg_stat_activity and the proxy's requests while the Prisma engine grows - it tells a human, so it is the rig's"),
+    # litellm-engine-watch (its unit and its tool) is not published: the 2026-12-01 release decision
+    # keeps the engine watcher on the live rig only. Its files stay in this mirror - the mirror is the
+    # live rig's, and the export carries what the manifest names.
     ("rig-dropins/model-watch-tell.conf", "the drop-in that makes core's model-watch call the rig's notifier - the seam between the two halves, in one file"),
     ("rig-dropins/last-chance-scrub.service.d/10-rig-onfailure.conf", "who is told when a core unit fails: the core unit names no hook, this rig adds one"),
     ("rig-dropins/litellm-memory-watch.service.d/10-rig-onfailure.conf", "who is told when a core unit fails: the core unit names no hook, this rig adds one"),
     ("rig-dropins/litellm-reload-recheck.service.d/10-rig-onfailure.conf", "who is told when a core unit fails: the core unit names no hook, this rig adds one"),
     ("rig-dropins/quota-replan.service.d/10-rig-onfailure.conf", "who is told when a core unit fails: the core unit names no hook, this rig adds one"),
-    ("rig-dropins/litellm-engine-watch.service.d/10-rig-onfailure.conf", "who is told when a core unit fails: the core unit names no hook, this rig adds one"),
+    # the engine-watch drop-in goes with its unit: a drop-in for a unit the export does not carry
+    # would install a hook for nothing, and read as a unit that was forgotten half-way.
     ("rig-dropins/litellm-snapshot.service.d/20-git-store-repair.conf", "the gateway's config store goes back to its last whole commit after a crash, before the core's snapshot writes it"),
 ]
 
@@ -258,7 +264,8 @@ LITELLM_TOOLS = [
     ("rig-run", "the forced command the rig-check key is allowed to run on the gateway host - this rig's own channel onto that machine, the twin of `sk-run` on the application host. §5: the core 'does not reach out of its host', and this is what reaches in"),
     ("rig-unit-failed", "what the OnFailure notice says - the unit's Result (oom-kill named), a count, keys redacted. Half of the notifier"),
     ("rig-notify@.service", "the gateway's OnFailure template that calls it"),
-    ("litellm-engine-watch", "the Prisma-engine growth catcher; it calls rig-notify, which core does not carry"),
+    # litellm-engine-watch: see the unit list - the watcher stays on the live rig, the export keeps
+    # the notifier it calls.
     ("oh-model-audit", "what each provider offers today against last time, and whether our config still holds - a decision about this rig's routing, not a gateway function"),
 ]
 

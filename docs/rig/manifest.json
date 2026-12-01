@@ -387,10 +387,6 @@
    "why": "catch a stale mirror sync silently reverting tracked files"
   },
   {
-   "name": "shared-perms-guard",
-   "why": "keep the shared tree readable by the application containers"
-  },
-  {
    "name": "site-watch",
    "why": "notice when a project site stops answering"
   },
@@ -581,10 +577,6 @@
    "why": "every 10 minutes"
   },
   {
-   "name": "litellm-engine-watch.service",
-   "why": "photograph pg_stat_activity and the proxy's requests while the Prisma engine grows - it tells a human, so it is the rig's"
-  },
-  {
    "name": "rig-dropins/model-watch-tell.conf",
    "why": "the drop-in that makes core's model-watch call the rig's notifier - the seam between the two halves, in one file"
   },
@@ -602,10 +594,6 @@
   },
   {
    "name": "rig-dropins/quota-replan.service.d/10-rig-onfailure.conf",
-   "why": "who is told when a core unit fails: the core unit names no hook, this rig adds one"
-  },
-  {
-   "name": "rig-dropins/litellm-engine-watch.service.d/10-rig-onfailure.conf",
    "why": "who is told when a core unit fails: the core unit names no hook, this rig adds one"
   },
   {
@@ -629,10 +617,6 @@
   {
    "name": "rig-notify@.service",
    "why": "the gateway's OnFailure template that calls it"
-  },
-  {
-   "name": "litellm-engine-watch",
-   "why": "the Prisma-engine growth catcher; it calls rig-notify, which core does not carry"
   },
   {
    "name": "oh-model-audit",
@@ -803,7 +787,6 @@
  ],
  "unresolved": {
   "claimed_by_both": [
-   "devtools-stacks/litellm/litellm-engine-watch",
    "devtools-stacks/litellm/oh-model-audit",
    "devtools-stacks/litellm/rig-notify",
    "devtools-stacks/litellm/rig-notify@.service",
@@ -1038,7 +1021,8 @@
    "devtools-stacks/systemd/state-backup.timer",
    "devtools-stacks/systemd/docker.service.d/10-wait-for-mega.conf",
    "devtools-stacks/systemd/pve-container@109.service.d/10-wait-for-mega.conf",
-   "devtools-stacks/systemd/rig-dropins/rig-onfailure.conf"
+   "devtools-stacks/systemd/rig-dropins/rig-onfailure.conf",
+   "devtools-stacks/systemd/rig-dropins/litellm-engine-watch.service.d/10-rig-onfailure.conf"
   ]
  }
 }
