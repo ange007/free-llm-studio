@@ -4,6 +4,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { mock } from "node:test";
 import { assessmentDocument } from "./assessment-fixture.js";
 import { RunManager } from "../runner.js";
 import { legacyConfig } from "./legacy-policy.js";
@@ -172,6 +173,42 @@ const creates = (events) => events.filter((e) => e.type === "create").map((e) =>
   ok(out.metadata.state === "done" && rev.status === "passed" && creates(events).at(-1) === "other-fam" && run.paidDispatches === 0,
     `timeout 4: a timed-out reviewer moves to the alternate route of its band (got ${JSON.stringify(creates(events))}, state ${out.metadata.state})`);
   ok(rev.errors.some((e) => /timed out on route "review"/.test(e)), "timeout 4: the reviewer's record shows the timeout");
+}
+
+// Advance the whole attempt clock (including abort settlement) without real waits.
+{
+  const startTime = Date.now();
+  mock.timers.enable({ apis: ["setTimeout", "Date"], now: startTime });
+  try {
+    const { mgr, events } = harness({ stages: PLANNER, alternates: { planner: ["sameFam", "otherFam"] },
+      behaviour: () => "hang", abortDelayMs: 25 });
+    let toolActivity;
+    mgr.v2.session.watchStatus = (_id, _status, { onTool }) => { toolActivity = onTool; };
+    const turn = () => new Promise((resolve) => setImmediate(resolve));
+    const run = mgr.start(CTX, { op: "start" });
+    await turn();
+    ok(creates(events).length === 1, "fake timeout: first attempt started");
+    mock.timers.tick(30);
+    toolActivity?.("progressed");
+    mock.timers.tick(10);
+    await turn();
+    ok(creates(events).length === 1, "fake timeout: fallback waits for the first abort");
+    mock.timers.tick(25);
+    await turn();
+    ok(JSON.stringify(creates(events)) === JSON.stringify(["plan", "other-fam"]), "fake timeout: a single confirmed same-band fallback");
+    mock.timers.tick(40);
+    await turn();
+    mock.timers.tick(25);
+    const out = await run;
+    const record = lastRun(mgr);
+    ok(out.metadata.state === "failed" && creates(events).length === 2 && record.paidDispatches === 0,
+      "fake timeout: stalled fallback does not start a third or paid attempt");
+    ok(record.diagnostics.some((d) => /deadline.*native tool progressed 10 ms/.test(d)) &&
+      record.diagnostics.some((d) => /deadline.*no native tool activity/.test(d)),
+    "fake timeout: progress is visible without extending the hard deadline");
+  } finally {
+    mock.timers.reset();
+  }
 }
 
 if (failed) {

@@ -185,8 +185,9 @@ def test_a_rename_into_the_report_or_the_task_notes_still_shows_the_deleted_path
     assert stray == ["src/a.py"]
 
     repo3 = _project(tmp_path, "proj3")
-    (repo3 / "docs" / "plans").mkdir()
-    _git(repo3, "mv", "src/a.py", ro._prompts.plan_path("rig-x-12"))                          # ... or into the plan file
+    plan = ro._prompts.plan_path("rig-x-12")                                                  # ... or into the plan file: where the plan
+    (repo3 / os.path.dirname(plan)).mkdir(parents=True, exist_ok=True)                        # lives is prompts' answer, not this test's
+    _git(repo3, "mv", "src/a.py", plan)
     _git(repo3, "commit", "-m", "rename into the plan")
     paths, _text = ro.read_branch("proj3", "task/rig-x-12", "docs/reports/rig-x-12.md")
     assert "src/a.py" in paths

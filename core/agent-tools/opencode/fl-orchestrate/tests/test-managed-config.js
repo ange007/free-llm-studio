@@ -10,7 +10,9 @@ for (const name of ["fl-planner", "fl-implementer", "fl-reviewer"]) {
   assert.equal(MANAGED_AGENTS[name].mode, "subagent", `${name} is a subagent`);
   assert.equal(MANAGED_AGENTS[name].prompt, undefined, `${name} carries no prompt (an agent prompt replaces the system prompt)`);
 }
-assert.match(MANAGED_AGENTS["fl-coordinator"].prompt, /ANY user message/);
+assert.match(MANAGED_AGENTS["fl-coordinator"].prompt, /Decide the action from the conversation context/);
+assert.match(MANAGED_AGENTS["fl-coordinator"].prompt, /pass the actual task via the task argument/);
+assert.match(MANAGED_AGENTS["fl-coordinator"].prompt, /never invent an id/);
 assert.match(MANAGED_AGENTS["fl-coordinator"].prompt, /never pass an approval, consent or nonce/);
 
 // --- registration no longer writes agents/commands ---

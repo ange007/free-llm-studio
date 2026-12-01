@@ -16,7 +16,7 @@ plumbing `host-scripts/overseer_drafts.py` already uses). There is no scratch wo
         what protects content: when the tip moved for ANOTHER path the commit is simply made again on the new tip.
     update(root, fn, message, ...) -> (sha, why)        `fn(view)` reads the store and returns {rel: text}; re-read and recomputed when a
         path it read changed meanwhile (3 tries). The blob each path was read at becomes its expected blob.
-    store_read / paths / tip / blobs_at, sync (the on-disk copy), seed_blob / merge_text (the three-way merge-back of step 6)
+    store_read / paths / tip / blobs_at, sync (the on-disk copy), seed_blob / merge_text / close_task (the three-way merge-back of step 6)
 
 Two forms, as in `common.taskdone`: the Python form above (a process that sees the tree) and the SCRIPT form (`commit_steps` and
 `parse_said`) for the bridge, which reaches projects only through the canvas shell. In the script form the contents go in FILES, never in
@@ -385,6 +385,19 @@ def commit(root, changes, message, author=None, rig=False, project="", create=Fa
         return "", "%s: %s" % (type(error).__name__, str(error)[:120])
 
 
+def commit_copy(root, changes, message, author=None, rig=False, project=""):
+    """`commit`, and when it wrote anything `sync(root)`: the copy on disk the pages, the listings and `where`'s
+    state read is level with the store a door just changed. `commit` alone never touches the disk - the copy is
+    `sync`'s and `rig-state`'s, and a writer that leaves it behind shows the owner a stale listing until the next
+    state build (`test_sync_lays_down_what_the_store_moved_on_to_without_calling_it_outside` is the contract:
+    a commit lays nothing down). A door writes through this; the rig's own gates and the reader's helpers write
+    through `commit` and let the next state build lay the copy down."""
+    sha, why = commit(root, changes, message, author=author, rig=rig, project=project)
+    if sha:
+        sync(root)
+    return sha, why
+
+
 class View:
     """What `update`'s function reads through: the store at one tip. It remembers the blob of every path it read, which becomes that path's
     expected blob (a path it never read must not exist: `NEW`)."""
@@ -656,6 +669,149 @@ def sync(root, set_aside=True, now=None):
     return report
 
 
+def _store_tasks(root, rev):
+    """`[(rel, fields, text)]` of the store's TOP-LEVEL `docs/TASKS/*.md` at `rev`: a sub-folder is never a task file (`_fs.names` lists the top
+    level only), so `done/`, `proposed/`, `evidence/`, `plans/` and `notes/` are not task files here."""
+    out = []
+    for rel in sorted(paths(root, "docs/TASKS/", rev)):
+        parts = rel.split("/")
+        if len(parts) != 3 or not parts[2].endswith(".md"):
+            continue
+        found = store_read(root, rel, rev)
+        if found[1] is None:
+            continue
+        out.append((rel, _taskfile.parse(found[1])[0] or {}, found[1]))
+    return out
+
+
+def _open_of(rows, parent):
+    """The ids of `rows`' open top-level tasks whose `parent:` is `parent`."""
+    out = []
+    for rel, fields, _text in rows:
+        name = rel.split("/")[-1][:-3]
+        if name != parent and _taskfile.flat(fields).get("parent") == parent and not _taskfile.closing_status(fields.get("status")):
+            out.append(name)
+    return out
+
+
+def _appended(text, section):
+    """`text` with `section` appended unless that section's mark is already there (one Outcome section per file, ever)."""
+    text = str(text or "")
+    if not section or section.split("(")[0] in text:
+        return text
+    sep = "" if text.endswith("\n") else "\n"
+    return text + sep + section
+
+
+def close_task(root, project, task, branch="", merge_sha="", cid="", outcome=None, base="$BASE", author=None):
+    """C5's ONE store commit that closes a merged task: the room's own task file and plan merged back three-way, then the task moved to
+    `done/` with its `## Outcome`, its open stages and the parents it completes. `(sha, "")`; `("", why)` when refused and nothing changed.
+
+    *ours* is the store tip, *theirs* the branch head, *base* the room's seed commit (`seed_blob`). A clean merge is the new text; on a
+    conflict the STORE's text is kept and the room's whole text lands in evidence
+    (`docs/TASKS/evidence/<task>/room-<cid8>-task.md`, or `-plan.md`, or `-map.md`), never lost. The commit is `rig=True`, so the brief hash
+    a merge produced is registered as the rig's own (`editsig`) and never read as an owner's edit.
+    """
+    head = tip(root)
+    if not head:
+        return "", "there is no task store here (rig-taskstore init)"
+    have = paths(root, "", head)
+    rows = _store_tasks(root, head)
+    source_rel = ""
+    for folder in ("", "proposed"):
+        rel = "docs/TASKS/%s%s.md" % (folder + "/" if folder else "", task)
+        if rel in have:
+            source_rel = rel
+            break
+    if not source_rel:
+        return "", "%s is not in the task store" % task
+    done_rel = "docs/TASKS/done/%s.md" % task
+    if done_rel in have:
+        return "", "already in done/"
+    kinds = [(source_rel, "task")]
+    for rel in sorted(paths(root, "docs/TASKS/plans/", head)):
+        if rel.split("/")[-1].startswith("PLAN-%s" % task):
+            kinds.append((rel, "plan"))
+    if have.get("docs/TASKS/notes/map.md"):
+        kinds.append(("docs/TASKS/notes/map.md", "map"))
+    theirs_at = blobs_at(root, branch, [rel for rel, _kind in kinds]) if branch else {}
+    changes, conflicted = {}, []
+    for rel, kind in kinds:
+        ours = store_read(root, rel, head)
+        if ours[0] is None:
+            continue                                          # the store has no such path: nothing to merge back
+        theirs = theirs_at.get(rel) or ""
+        if not theirs:
+            changes[rel] = (ours[0], ours[1])                  # the room did not touch it: unchanged, and still expected
+            continue
+        base_blob = seed_blob(root, branch, base, rel) if branch else ""
+        base_text = _cat(root, base_blob).decode("utf-8", "replace") if base_blob else ""
+        theirs_text = (_cat(root, theirs) or b"").decode("utf-8", "replace")
+        merged, clean = merge_text(ours[1], base_text, theirs_text)
+        if clean:
+            changes[rel] = (ours[0], merged)
+            continue
+        changes[rel] = (ours[0], ours[1])                      # the store's text wins
+        changes["docs/TASKS/evidence/%s/room-%s-%s.md" % (task, str(cid)[:8] or "merge", kind)] = (ANY, theirs_text)
+        conflicted.append(kind)
+    ours_text = changes.get(source_rel, (None, store_read(root, source_rel, head)[1]))[1]
+    changes[source_rel] = (have[source_rel], None)             # out of the queue or proposed, into done/
+    changes[done_rel] = (NEW, _appended(ours_text, _outcome_section(outcome, merge_sha, cid, task, conflicted)))
+    # the task's own open stages, and the parents this close completes, go with it
+    own_stages = _open_of(rows, task)
+    for stage in own_stages:
+        stage_rel = "docs/TASKS/%s.md" % stage
+        text = store_read(root, stage_rel, head)[1]
+        if text is None:
+            continue
+        changes[stage_rel] = (store_read(root, stage_rel, head)[0], None)
+        changes["docs/TASKS/done/%s.md" % stage] = (NEW, _taskfile.with_closed_note(text, task))
+    for rel, fields, _text in rows:
+        name = rel.split("/")[-1][:-3]
+        if name == task or name in own_stages or _taskfile.closing_status(fields.get("status")):
+            continue
+        waiting = _open_of(rows, name)
+        if waiting and all(stage in [task] + own_stages for stage in waiting):
+            text = store_read(root, rel, head)[1]
+            if text is None:
+                continue
+            changes[rel] = (store_read(root, rel, head)[0], None)
+            changes["docs/TASKS/done/%s.md" % name] = (NEW, _stages_note(text, waiting))
+    message = "file: %s merged (%s), task moved to done/" % (task, str(merge_sha)[:12])
+    sha, why = commit(root, changes, message, author=author or IDENT, rig=True, project=project)
+    if sha:
+        sync(root)                                  # the close is the rig's own door: the pages that list `done/` read the copy
+    return sha, why
+
+
+def _outcome_section(outcome, merge_sha, cid, task="", conflicted=()):
+    """The `## Outcome (rig, ...)` section of a closed task, from the fields the merge carries, with the sentence that says where a
+    conflicting room's notes went (C5). None when the caller has none: the room's own section, when it wrote one, is kept (`_appended`)."""
+    if not outcome:
+        return ""
+    try:
+        from rigcore import outcome as _outcome
+        fields = dict(outcome)
+        fields.setdefault("rooms", [str(cid)[:8]] if cid else [])
+        if merge_sha:
+            fields.setdefault("merged_sha", str(merge_sha))
+        section = _outcome.render_outcome_section(fields)
+        if conflicted:
+            section += ("\nThe room's notes are in evidence: they conflicted with an edit made while it worked (%s).\n"
+                        % ", ".join("docs/TASKS/evidence/%s/room-%s-%s.md" % (task, str(cid)[:8] or "merge", kind) for kind in conflicted))
+        return section
+    except Exception:                                            # noqa: BLE001 - a section that cannot be built is no section
+        return ""
+
+
+def _stages_note(text, stage_ids):
+    try:
+        import rigcore.common.stageclose as _stageclose
+        return _stageclose.with_stages_note(text, stage_ids)
+    except Exception:                                            # noqa: BLE001 - the note is a courtesy
+        return text
+
+
 def status(root):
     """A small dict for `rig-taskstore status`: tip, files, commits, the lock's age and the tip the copy was laid down from."""
     head = tip(root)
@@ -674,6 +830,6 @@ def store_log(root, limit=20):
     return _stdout_text(out).splitlines() if code == 0 else []
 
 
-__all__ = ["ANY", "CHUNK", "LOCK_STALE_S", "NEW", "REF", "View", "blob_id", "blobs_at", "commit", "commit_steps", "git", "git_dir", "init", "lock_age",
-           "make_commit", "merge_text", "on_disk", "parse_said", "paths", "put", "read_stamp", "seed_blob", "status", "store_log", "store_read", "sync",
-           "tip", "update", "valid_rel"]
+__all__ = ["ANY", "CHUNK", "LOCK_STALE_S", "NEW", "REF", "View", "blob_id", "blobs_at", "close_task", "commit", "commit_steps", "git", "git_dir", "init",
+           "lock_age", "make_commit", "merge_text", "on_disk", "parse_said", "paths", "put", "read_stamp", "seed_blob", "status", "store_log",
+           "store_read", "sync", "tip", "update", "valid_rel"]

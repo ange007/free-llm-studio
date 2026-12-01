@@ -343,7 +343,7 @@ ALLOWED = (
     ("rigcore/split.py", "P13", "keep", "MIN_ATTEMPT_S MIN_LINK_S"),
     ("rigcore/split.py", "plumbing", "keep", "STALE_INDEX_LOCK_S"),
     ("rigcore/split.py", "plumbing", "keep", "ADVANCE_WAIT_S"),
-    ("rigcore/state/compare.py", "plumbing", "keep", "KEEP_DAYS WINDOW_S"),
+    ("rigcore/state/compare.py", "plumbing", "keep", "CLOSE_ROOM_WINDOW_S KEEP_DAYS WINDOW_S"),   # the close_room disagreement threshold: 75 min = 62 min the sweep can be late (room-superseded-close.timer, OnUnitActiveSec=1h + AccuracySec=2min) + 10 min the closer's own hard cap (TimeoutStartSec=600) + 3 min margin; an agree is recorded as soon as the live path does the act, so it may come far earlier; every other act kind keeps WINDOW_S (30 min, the pages run on a cache); measured 2026-11-28 on the live host: 120 sweeps in 7 days, median 26 s, max 414 s; a comparison window decides no work
     ("rigcore/state/closeplan.py", "H18", "keep", "GRACE_H TASK_DONE_CLOSE_H"),
     ("rigcore/state/invariants.py", "H18", "keep", "INPUT_STALE_S LEFTOVER_S MERGED_OPEN_S"),
     ("rigcore/state/producer.py", "plumbing", "keep", "FAILURE_TOLD_S HEARTBEAT_S INTERVAL_S MIN_GAP_S"),

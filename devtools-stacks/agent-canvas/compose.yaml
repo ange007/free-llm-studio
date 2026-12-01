@@ -13,7 +13,7 @@ services:
     # update, verify, auto-rollback). Never edit it by hand and never commit the new digest here ahead of the update:
     # installed == pin makes rig-update skip all of that, and `stack-update.timer` (`docker compose pull && up -d`)
     # would swap the canvas under live rooms.
-    image: ghcr.io/openhands/agent-canvas@sha256:37575e4ece410efb267bee5a8e3119591a54e611fa0f75e06107f5d889e05c4c
+    image: ghcr.io/openhands/agent-canvas@sha256:3d805efd6bfefb006e86a1390b5b015094320d7b8820423050047c8f6b472f9d  # 1.46.0, rig-update 2026-11-25 (was 1.21.0)
     container_name: agent-canvas
     restart: unless-stopped
     healthcheck:

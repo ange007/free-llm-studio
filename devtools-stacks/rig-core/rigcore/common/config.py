@@ -611,7 +611,7 @@ CLEAN_ROUND_EVENTS = int(_setting("CLEAN_ROUND_EVENTS", str(HANDOVER_EVENTS // 2
 CLEAN_ROUNDS_OFF = _setting("CLEAN_ROUNDS_OFF", "") == "1"
 WATCH_SCRIPT = _setting("WATCH_SCRIPT", "/data/tools/goal-watch.py")
 # The step limit of a room made for a task (the panel button, rig-autodispatch): one number for the rig, not a literal in the dispatcher. The panel's step ring
-# (`panel.now.STEP_BUDGET`), the splitter's "spent its budget" mark (`split.MAX_ITER_CALLS`) and the second ceiling below are all derived from it.
+# (`rigcore.panel.now.STEP_BUDGET`), the splitter's "spent its budget" mark (`split.MAX_ITER_CALLS`) and the second ceiling below are all derived from it.
 TASK_ITERATIONS = int(_setting("TASK_ITERATIONS", "300"))
 # The action budget of a task room (`common.actionbudget`): the actions the ACTION_BUDGET_PERCENT-th rank of the merged rooms of the last ACTION_BUDGET_DAYS days needed (heir-assisted ones left out),
 # between ACTION_BUDGET_FLOOR and the step limit above (its ceiling: no second literal). A room past it with no green run is ended and its stage goes to the re-split.

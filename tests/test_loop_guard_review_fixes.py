@@ -160,7 +160,8 @@ def test_a_room_that_ended_blocked_is_not_held_ready_on_an_old_green():
 # ---------------------------------------------------------------- 6. a green excuses only a done refused over its quote
 
 def test_a_green_check_excuses_only_a_refusal_over_the_quote():
-    green = {"check_cmd": CHECK, "check_green": True, "check_head": HEAD}
+    green = {"check_cmd": CHECK, "check_green": True, "check_head": HEAD, "check_evidence": {"command": CHECK, "requested_head": HEAD, "verdict": "green",
+                                                                                               "steps": [{"command": CHECK, "tested_head": HEAD, "exit": 0, "verdict": "green"}]}}
     refused = dict(green, outcome="partial", outcome_claimed="done", outcome_quote_problem=QUOTE_PROBLEM)
     assert outcome.attempt_ended_badly(refused, None, HEAD) == ""
     assert outcome.attempt_ended_badly(dict(green, outcome="blocked"), None, HEAD)

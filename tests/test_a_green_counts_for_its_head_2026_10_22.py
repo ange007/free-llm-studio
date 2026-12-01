@@ -161,7 +161,10 @@ def test_gate_green_is_green_for_one_head_only():
 
 def test_a_done_whose_quote_is_no_result_stands_only_over_a_green_of_the_current_head():
     outcome = importlib.import_module("rigcore.outcome")
-    row = {"outcome": "done", "outcome_quote_problem": "not in any output", "test_green": True, "test_head": H1}
+    row = {"outcome": "done", "outcome_quote_problem": "not in any output", "check_cmd": "npm test",
+           "check_green": True, "check_head": H1,
+           "check_evidence": {"command": "npm test", "requested_head": H1, "verdict": "green",
+                              "steps": [{"command": "npm test", "tested_head": H1, "exit": 0, "verdict": "green"}]}}
     assert outcome.done_claim_problem(row, H1) == ""
     assert outcome.done_claim_problem(row, H2) == "not in any output"
     assert outcome.attempt_ended_badly(row, None, H1) == ""

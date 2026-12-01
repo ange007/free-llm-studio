@@ -14,9 +14,11 @@ Claims:
   2. the file the script writes keeps `ttft_over` and `ttft` of each deployment untouched beside `over`, and says what each is
   3. the first-token expression is the link expression's twin: the same naive-UTC epoch arithmetic, no `now()` without the zone, no bare `to_timestamp`
 """
+import atexit
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -37,6 +39,7 @@ def check(claim, ok, detail=""):
 
 
 work = tempfile.mkdtemp(prefix="ttft-latency-")
+atexit.register(shutil.rmtree, work, ignore_errors=True)
 text = open(SCRIPT, encoding="utf-8").read()
 
 # the script names /etc/litellm and /usr/local/lib/free-llm: a test's own copies stand in

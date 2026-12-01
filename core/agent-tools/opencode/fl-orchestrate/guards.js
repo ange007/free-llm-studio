@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { tierDifficulty } from "./routes.js";
 import { ROLE_AGENTS, WRITE_ROLES } from "./roles.js";
 import { commandCovers } from "./verification.js";
-import { tailUtf8 } from "./handoffs.js";
+import { tailUtf8, taskBriefLine } from "./handoffs.js";
 
 const hash = (text) => createHash("sha1").update(String(text)).digest("hex").slice(0, 12);
 
@@ -174,7 +174,7 @@ export const guardMethods = {
       "This handoff supplies the complete stage contract. Skill loading is disabled in managed sessions.",
       `run: ${run.runId} | stage: ${stage.id} | role: ${role}`,
       this._languageLine(),
-      `task: ${String(run.task).slice(0, 1200)}`,
+      taskBriefLine(run),
       stage.side.text,
       "",
       ...shape,
@@ -196,7 +196,7 @@ export const guardMethods = {
     const list = (label, items, max, n) => (Array.isArray(items) && items.length ? [`${label}:`, ...items.slice(0, max).map((x) => `- ${clip(x, n)}`)] : []);
     const commands = (this._planVerification(run)?.commands ?? []).map((c) => `${clip(c.command, 160)} (${clip(c.purpose, 80)})`);
     return [
-      "You are the plan critic. Review the plan below read-only (you may read the files it names). Judge only: missing steps, wrong order, acceptance criteria that cannot be tested, scope creep (work or files the task does not need) and tests that do not match the change (test only what the change touches; the whole suite only for a global change).",
+      "You are the plan critic. Review the plan below read-only (you may read the files it names). Judge only: missing steps, wrong order, untestable acceptance criteria, scope creep, and tests that do not match the change. Reserve broad suites for release or explicit project requirements.",
       "Report each real problem as a finding: severity \"critical\" when the plan would fail or break the task, \"warning\" for a real gap, with a proposedFix. Do NOT rewrite the plan, do not nitpick style. A sound plan: status \"pass\" and findings [].",
       `plan summary: ${clip(r.summary, 300)}`,
       ...list("scope", r.scope, 12, 160),

@@ -64,6 +64,11 @@ SEATS = {
 # links to it, so `--affected` runs it whole whenever a source file changed. 2026-11-02: two such failures reached a ship unseen.
 SCANS_MARK = "# slot-test: reads every source file"
 GENERIC_NAMES = {"README.md", "__init__.py", "log.md", "AGENTS.md", "CLAUDE.md", "conftest.py", "models.md", "providers.md", "setup.md"}
+# Suites a normal run never discovers: they are run by name, with the arguments only their caller knows
+# (the two-version gate's immutable pair of commit SHAs), and a discovery run - full, baseline, affected -
+# that collected them would fail for a missing argument rather than for the change it was asked about.
+# See tests/two-version/conftest.py, and its own refusal when it is named without the pair.
+RELEASE_ONLY_DIRS = ("tests/two-version", "tests/mutation")
 
 
 # ---------------------------------------------------------------- pure parts (tests/test_slot_test.py)
@@ -522,6 +527,14 @@ def read_tests(d):
     out = {}
     for root, dirs, files in os.walk(os.path.join(d, "tests")):
         dirs[:] = [x for x in dirs if x not in ("tier3", "__pycache__", "fixtures", "golden", "node_modules")]
+        # Release-only suites (RELEASE_ONLY_DIRS): they need the immutable pair of commit SHAs `cut` hands
+        # them (tests/two-version/tv2_pair.py, shared with tests/mutation) and REFUSE without it, so a
+        # discovery run that collected them would be red for a reason that has nothing to do with the
+        # change under test. `cut` runs each of them in its own slot with the pair; a narrow run may
+        # still name them by hand.
+        if os.path.relpath(root, d).replace(os.sep, "/") in RELEASE_ONLY_DIRS:
+            dirs[:] = []
+            continue
         for f in files:
             if f.startswith("test_") and f.endswith(".py"):
                 p = os.path.join(root, f)

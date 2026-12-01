@@ -23,12 +23,14 @@ import rigcore.common.redgatedue as _redgatedue
 import rigcore.common.runverdict as _runverdict
 import rigcore.git as _rigcore_git
 import rigcore.outcome as _outcome
+from rigcore import common as _common
 import rigcore.panel.stores as _stores
 from rigcore import _legacy_panel
 import rigcore.panel.dash_rooms as _dash_rooms
 import rigcore.panel.roomguard as _roomguard
 import rigcore.panel.roomstops as _roomstops
 import rigcore.panel.taskrelations as _taskrelations
+import rigcore.review.carryblock as _carryblock
 
 
 def own_checkout(workdir, project):
@@ -581,9 +583,13 @@ def red_gate_carry(project, task, branch, rows):
         reasons = _cause.red_gate_reason(row)
         if not _redgatedue.round_pending(row, reasons):
             return ""
-        return ("The branch you continue holds earlier work that is unverified, not rejected: the rig measured its gate red (room %s) and no fix round "
+        note = ("The branch you continue holds earlier work that is unverified, not rejected: the rig measured its gate red (room %s) and no fix round "
                 "has turned it green yet. Make the gate green first, then go on with the task:\n%s"
                 % (str(row.get("_cid") or "?")[:8], _redgatedue.red_gate_note(reasons, carried=True)))
+        # studio-room-check-evidence (2026-11-29): the room that continues the branch is told the one command that proves the red on
+        # its own head - the audit found a retry passing broad green checks while the line the gate measured red was still red.
+        carried = _carryblock.acceptance_note(row)
+        return note + (_common.NL + _common.NL + carried if carried else "")
     return ""
 
 

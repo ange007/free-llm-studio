@@ -13,7 +13,9 @@ died on `X=`. Plain assertions: `python3 tests/settings-empty-value.py`.
      a new setting is read through `env.environ` / `env.setting`.
 """
 import ast
+import atexit
 import os
+import shutil
 import sys
 import tempfile
 
@@ -22,6 +24,7 @@ ROOT = os.path.join(HERE, "..")
 sys.path[:0] = [os.path.join(ROOT, "lib"), os.path.join(ROOT, "litellm")]
 os.environ["PROVIDER_REGISTRY"] = os.path.join(ROOT, "litellm", "providers-registry.json")
 WORK = tempfile.mkdtemp(prefix="settings-empty-")
+atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 os.environ["FREE_LLM_ETC"] = WORK
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
 BASELINE = os.path.join(HERE, "environ-default.baseline")

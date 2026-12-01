@@ -1,8 +1,6 @@
 # The gateway in one container, with a hand-written routing table — the smallest thing that answers.
 #
-#   cp .env.example .env && $EDITOR .env      # a master key and one provider key
-#   docker compose up -d
-#   curl -s localhost:4000/v1/models -H "Authorization: Bearer $LITELLM_MASTER_KEY"
+# See README.md in this directory for the one-key setup and both inference examples.
 #
 # What you get: both protocols on port 4000, four lanes, each with a fallback on a different provider.
 #
@@ -23,7 +21,7 @@ services:
       - 127.0.0.1:4000:4000
     environment:
       - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY}
-      # Only the providers you hold keys for need a value; the config skips a lane whose key is empty.
+      # A provider's route needs its key to serve requests.
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
       - NVIDIA_NIM_API_KEY=${NVIDIA_NIM_API_KEY:-}

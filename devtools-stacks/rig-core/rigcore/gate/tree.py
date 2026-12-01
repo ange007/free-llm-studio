@@ -163,7 +163,7 @@ def room_tree_ready(cid, row=None, guard=True, operator=False):
     prior = row.get("tree_error") if isinstance(row.get("tree_error"), dict) else {}
     if prior.get("why") and time.time() - float(prior.get("at") or 0) < RETRY_SECONDS:
         return False, str(prior["why"])
-    ok, why = _git.ensure_task_tree(_git.task_home(cid, row), _records.row_projects(row), row.get("branch"))
+    ok, why = _git.ensure_task_tree(_git.task_home(cid, row), _records.row_projects(row), row.get("branch"), task=str(row.get("task") or ""))
     # The tree is only half of "ready": a room with no pre_tool_use guard can write past its tree into the project's
     # main tree (vicus, 2026-09-29), so it is not sent work either. The canvas takes a guard only at creation - the
     # task goes on in a new room (a clean round, a re-dispatch), which `start_conversation` always gives one.

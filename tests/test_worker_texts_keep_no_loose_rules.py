@@ -75,6 +75,8 @@ def test_the_files_line_says_where_a_needed_file_goes_and_nothing_asks_for_a_new
 
 def test_the_plan_and_git_rules_name_the_plan_path_and_the_undo():
     rules = _rules()
-    assert any(r.startswith("Keep your plan in `docs/plans/PLAN-<task>.md`. Never create files at the project root.")
+    # the skill names where the code says the plan goes (`prompts.PLAN_DIR`): the room is told one place, never a root file
+    from rigcore.common.prompts import PLAN_DIR
+    assert any(r.startswith("Keep your plan in `%s/PLAN-<task>.md`. Never create files at the project root." % PLAN_DIR)
                for r in rules.values())
     assert any("`git show HEAD:<path> > <path>`" in r and "`rm <path>`" in r for r in rules.values())

@@ -18,7 +18,7 @@ const SWEEP_AUTO_RESUME_EVERY_MS = 5000;
 // growing wait, at most MAX_AUTO_RESUME_TRIES times in all; a refusal that cannot change by waiting (settings, tree, finished run) ends it at once.
 export const MAX_AUTO_RESUME_TRIES = 3;
 export const AUTO_RESUME_BACKOFF_MS = Object.freeze([0, 5_000, 20_000]); // wait before try n+1, indexed by the tries made so far
-const PERMANENT_REFUSALS = new Set(["SETTINGS_CHANGED", "WORKSPACE_CHANGED", "WITHDRAWN", "TERMINAL", "UNVERIFIED_DISPATCH"]);
+const PERMANENT_REFUSALS = new Set(["SETTINGS_CHANGED", "WORKSPACE_CHANGED", "WITHDRAWN", "TERMINAL", "UNVERIFIED_DISPATCH", "SPEC_CHANGED"]);
 
 const oneLine = (text, max = 80) => String(text ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 const touchesTree = (run) => run.mode === "write" || run.stages.some((s) => EXEC_ROLES.has(s.role));

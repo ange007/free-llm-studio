@@ -71,6 +71,9 @@ INCLUDE = [
     # -- the application host's half of the channel
     ("devtools-stacks/app-host-scripts", "what runs behind the forced command on the application host: sk-run's verbs, worktrees, memory limits, routes, the permissions guard"),
 
+    # -- the rig's own machinery
+    ("devtools-stacks/rig-core", "the rigcore package: studio-bridge imports it unconditionally, the task store's one code path lives inside it, and the idempotent installer that lays it on a host (a missing package measured as `skipped: no devtools-stacks/rig-core/rigcore` in oh-provision step 5e, and a crash-looping bridge)"),
+
     # -- documents
     ("SETUP-NEW-RIG.md", "the runbook: what to register, install and configure, in order"),
     ("SETUP-NEW-RIG.uk.md", "the same runbook, Ukrainian - a translation of a public document, not private content"),
@@ -165,13 +168,14 @@ HOST_SCRIPTS = [
     # rooms and tasks
     ("room-outcome-audit", "a room that says finished and left its task file untouched did not finish anything"),
     ("room_keys.py", "a room's own gateway key: minted at dispatch, revoked when the room is gone"),
+    ("rig-taskstore", "the operator's door to the task store (`refs/rig/tasks` of a project's repository): build, fill and read the store, cut a project over and take it back"),
     ("project-brief", "the questions a project can only answer by being read, and whether the answers have aged"),
     ("project-map", "describe any project from its files, on detectors rather than one framework's shape"),
     ("shared-map-gen", "the shared-dependency map, from what the projects declare"),
     # this rig, and the next one
-    ("rig.conf", "the few facts that differ between rigs - shipped with neutral defaults, see `defaults` below"),
+    ("rig-ops-mcp", "mint and check the bearer of the rig-ops HTTP route on the panel host; the one secret the route asks for"),
+    ("rig.conf.example", "the install template: a clean rig copies it to /etc/rig.conf. Only the template travels - the live rig.conf carries one installation's addresses, keys and time zone"),
     ("rigconf.py", "how bash and python read them, environment first"),
-    ("envfile.py", "the one reader and writer of every KEY=value file (.env, rig.conf): one quote rule, mode before content"),
     ("rig-stack-env", "write the stack .env files a fresh host has none of"),
     ("rig-root-sane", "is this really the shared tree, or an empty mount point pretending to be it"),
     ("rig-inventory", "one picture of the whole rig: containers, timers, orphaned scripts"),
@@ -180,7 +184,10 @@ HOST_SCRIPTS = [
     ("stacks-backup", "write the stacks back to the mirror"),
     ("env-backup", "version the .env files nothing else keeps a copy of"),
     ("mega-revert-watch", "catch a stale mirror sync silently reverting tracked files"),
-    ("shared-perms-guard", "keep the shared tree readable by the application containers"),
+    # shared-perms-guard is not here: it lives in devtools-stacks/app-host-scripts, which travels as a
+    # whole directory by its own include row. Named here it looked under the wrong directory and the
+    # build reported it MISSING while the very next include line copied it in - a false alarm in the
+    # one log line that exists to name real missing files.
     ("site-watch", "notice when a project site stops answering"),
     ("site-watch.conf.example", "and what to point it at"),
     ("litellm-usage-push", "carry the gateway's usage snapshot to the mirror the dashboard reads"),
@@ -200,6 +207,7 @@ HOST_SCRIPTS = [
 # The units, one by one, for the same reason `core-manifest.py` names its own: that directory holds 71
 # files and most of them belong to the other half.
 UNITS = [
+    ("rig-ops-mcp.service", "the rig-ops MCP server's own http route, on the panel host"),
     ("canvas-lane-follow.service", "follow the working lane"),
     ("canvas-lane-follow.timer", "and keep following it"),
     ("canvas-watch.service", "the canvas watchdog"),
@@ -233,13 +241,16 @@ UNITS = [
     ("model-watch-notify.timer", "on a schedule"),
     ("rig-host-memory.service", "the hypervisor's memory snapshot into the gateway"),
     ("rig-host-memory.timer", "every 10 minutes"),
-    ("litellm-engine-watch.service", "photograph pg_stat_activity and the proxy's requests while the Prisma engine grows - it tells a human, so it is the rig's"),
+    # litellm-engine-watch (its unit and its tool) is not published: the 2026-12-01 release decision
+    # keeps the engine watcher on the live rig only. Its files stay in this mirror - the mirror is the
+    # live rig's, and the export carries what the manifest names.
     ("rig-dropins/model-watch-tell.conf", "the drop-in that makes core's model-watch call the rig's notifier - the seam between the two halves, in one file"),
     ("rig-dropins/last-chance-scrub.service.d/10-rig-onfailure.conf", "who is told when a core unit fails: the core unit names no hook, this rig adds one"),
     ("rig-dropins/litellm-memory-watch.service.d/10-rig-onfailure.conf", "who is told when a core unit fails: the core unit names no hook, this rig adds one"),
     ("rig-dropins/litellm-reload-recheck.service.d/10-rig-onfailure.conf", "who is told when a core unit fails: the core unit names no hook, this rig adds one"),
     ("rig-dropins/quota-replan.service.d/10-rig-onfailure.conf", "who is told when a core unit fails: the core unit names no hook, this rig adds one"),
-    ("rig-dropins/litellm-engine-watch.service.d/10-rig-onfailure.conf", "who is told when a core unit fails: the core unit names no hook, this rig adds one"),
+    # the engine-watch drop-in goes with its unit: a drop-in for a unit the export does not carry
+    # would install a hook for nothing, and read as a unit that was forgotten half-way.
     ("rig-dropins/litellm-snapshot.service.d/20-git-store-repair.conf", "the gateway's config store goes back to its last whole commit after a crash, before the core's snapshot writes it"),
 ]
 
@@ -253,7 +264,8 @@ LITELLM_TOOLS = [
     ("rig-run", "the forced command the rig-check key is allowed to run on the gateway host - this rig's own channel onto that machine, the twin of `sk-run` on the application host. §5: the core 'does not reach out of its host', and this is what reaches in"),
     ("rig-unit-failed", "what the OnFailure notice says - the unit's Result (oom-kill named), a count, keys redacted. Half of the notifier"),
     ("rig-notify@.service", "the gateway's OnFailure template that calls it"),
-    ("litellm-engine-watch", "the Prisma-engine growth catcher; it calls rig-notify, which core does not carry"),
+    # litellm-engine-watch: see the unit list - the watcher stays on the live rig, the export keeps
+    # the notifier it calls.
     ("oh-model-audit", "what each provider offers today against last time, and whether our config still holds - a decision about this rig's routing, not a gateway function"),
 ]
 
@@ -266,15 +278,117 @@ LITELLM_LEFT = [
 ]
 
 # Per-installation values that must ship as a default rather than as this rig's answer. The build applies
-# these before the general anonymiser, because `PROJECTS_ROOT=${PROJECTS_ROOT}` is not a default, it is a
-# broken file.
+# these before the general anonymiser: a placeholder that is still syntactically valid in its own file is a
+# substitution, while what the anonymiser does to the same line is a redaction.
+#
+# The live `rig.conf` is deliberately NOT in this table. It used to be: its rows rewrote one
+# installation's addresses into neutral defaults, which put a second, half-redacted copy of the install
+# config in every export and left the Core's helpers behind. What travels is the template
+# (`rig.conf.example`), and a public rig gets `envfile.py`/`filestore.py` with the Core artifact.
 DEFAULTS = [
-    ("devtools-stacks/host-scripts/rig.conf", r"^PROJECTS_ROOT=.*$", "PROJECTS_ROOT=/srv/projects",
-     "this rig's projects live on an NFS mount; a reader's do not"),
-    ("devtools-stacks/host-scripts/rig.conf", r"^KIT_DIR=.*$", "KIT_DIR=free-llm-studio",
-     "the directory name is the same for anybody who clones this, so it stays"),
-    ("devtools-stacks/host-scripts/rig.conf", r"^DEFAULT_LANG=.*$", "DEFAULT_LANG=",
-     "empty is what a fresh rig should get: mirror the user's language and add nothing (rig-i18n-28)"),
+    # The proxy's router rules name this network's second DNS zone, and the pihole row of the
+    # self-infrastructure skill names its two dev-domain names. Neither is a secret, but neither is a
+    # reader's either: `rig-host-29` measured a fresh rig inheriting exactly these, so the export gives them
+    # a public placeholder instead. `.example.local` stays a syntactically valid traefik `Host()` rule, and
+    # `*.now` stays a syntactically valid zone row - the anonymiser cannot do this, because a
+    # `datetime.now()` call must survive unrewritten.
+    ("devtools-stacks/proxy/dynamic.yml", r"Host\(`([a-z0-9\-]+)\.home\.local`\)",
+     r"Host(`\g<1>.example.local`)", "the second zone is this installation's own; a reader's is not"),
+    ("devtools-stacks/openhands-canvas/skills/self-infrastructure/SKILL.md", r"`kontrl\.now`, `vicus\.now`",
+     r"`*.now`", "the two app names were this rig's dev domains; a reader's rig has its own"),
+    # ---- the installation's own projects in a functional position (owner, 2026-11-30) ----
+    #
+    # `rig/export-privacy.py` neutralises a private name by rewriting it to a neutral example, which is
+    # the right answer for prose and the wrong one here: a project map, a sandbox volume and a default
+    # list renamed to an example reads as working and is not, and a reader's own projects belong in a
+    # setting rather than in a literal. So the functional positions become a setting or a commented
+    # example *here* - before the anonymiser runs, so the neutral never has to be rewritten back.
+    #
+    # The default list: the guard sweeps the projects the setting names, and nothing else until it does.
+    ("devtools-stacks/app-host-scripts/project-dir-perms-guard", r"(?m)^DEFAULT_PROJECTS = \(.*\)$",
+     'DEFAULT_PROJECTS = tuple(p for p in rigconf.get("PROJECT_DIR_PERMS_PROJECTS", "")'
+     '.replace(",", " ").split())',
+     "the six are this installation's own project list; a reader's is a setting with a neutral empty "
+     "default, and the config file beside the script stays the documented door"),
+    # ...and the docstring that explained the old fallback, so the published copy is not left describing
+    # a default that no longer exists.
+    ("devtools-stacks/app-host-scripts/project-dir-perms-guard",
+     r"the default is this rig's own six, under this\n    rig's own projects root - so an installation "
+     r"that has not written the config yet still sweeps\n    exactly what 2026-09-28's incident measured\.",
+     "the default is whatever\n    `PROJECT_DIR_PERMS_PROJECTS` names (nothing until it does); the "
+     "config file is\n    the documented door, one full project path per line.",
+     "the sentence described this rig's own six; the published copy describes its own setting"),
+    # The project map: a published copy carries the map commented as an example, in the very format its
+    # own header documents (`<tree, relative to the projects root>  <mirror name>`), and `@carry` - the
+    # rig's own refs, not this installation's projects - stays live for whichever reader fills a row.
+    ("devtools-stacks/app-host-scripts/mirror-sync.conf",
+     r"(?m)^([a-z0-9][A-Za-z0-9@._-]*(?:/[A-Za-z0-9@._-]+)?)[ \t]+([A-Za-z0-9@._-]+)$",
+     r"# \g<1>  \g<2>",
+     "the map is this installation's own project list; a reader writes their own rows, and the format "
+     "the header documents is preserved by the example rows that stay"),
+    # The sandbox volume set: one example project plus the shared conventions, every mount the canvas
+    # state needs unchanged. `[^\n\\]*` and not `[^\\]*`: a character class that stops at a newline
+    # cannot swallow the next physical line if a future edit folds the line's continuation away.
+    ("devtools-stacks/systemd/openhands-serve.service", r"-e SANDBOX_VOLUMES=[^\n\\]*",
+     "-e SANDBOX_VOLUMES=${PROJECTS_ROOT}/example-app:/workspace/example-app:rw,"
+     "${PROJECTS_ROOT}/libs:/workspace/libs:rw,${PROJECTS_ROOT}/components:/workspace/components:rw,"
+     "/root/oh-workspace/conversations:/oh-state/conversations:rw,"
+     "/root/oh-workspace/bash_events:/oh-state/bash_events:rw,"
+     "/root/.openhands-sandbox-home:/home/openhands/.openhands:rw,"
+     "/root/.openhands/skills:/home/openhands/.openhands/skills:ro,"
+     "/root/oh-workspace/no-git:/workspace/.git:ro,/root/shadow-git:/shadow-git:ro",
+     "the sandbox bound this installation's own project tree by name; a reader's rig binds its own, and "
+     "the two shared monorepo directories travel as the general conventions they are"),
+    # ...and the setting `${PROJECTS_ROOT}` is read from: systemd expands only what the unit's own
+    # EnvironmentFile lines give it, and this unit's single one names a transient address file - so an
+    # unset variable would quietly bind a root-relative path, which is exactly the shape of a file
+    # that reads as working and is not. The sibling units all read `/etc/rig.conf`; this one joins them,
+    # with `-` on the line so a host that has not written the file yet still starts.
+    ("devtools-stacks/systemd/openhands-serve.service",
+     r"(?m)^EnvironmentFile=-/run/openhands-serve\.env$",
+     "EnvironmentFile=-/run/openhands-serve.env\nEnvironmentFile=-/etc/rig.conf",
+     "the volume default above reads ${PROJECTS_ROOT}, which is a config value only systemd reads from "
+     "the unit's own EnvironmentFile lines: the sibling units all read /etc/rig.conf, and this one must "
+     "too or it binds a path nobody writes"),
+    # The projects-root defaults (2026-10-25 root rename): the anonymiser turns a path literal into
+    # `${PROJECTS_ROOT}`, which is not a default - it is a file that reads as working and is not. A
+    # neutral path-shaped default is. `rigconf.py`'s twin block, same rows, so the pair the
+    # `test_projects_root_one_place.py` invariant holds equal in the source stays equal in the export.
+    ("devtools-stacks/rig-core/rigcore/common/config.py", r'(?m)^PROJECTS_ROOT_DEFAULT = "[^"]*"$',
+     'PROJECTS_ROOT_DEFAULT = "/srv/projects"',
+     "this host's view is `/etc/rig.conf`'s answer; the default a stranger inherits is a neutral one"),
+    ("devtools-stacks/rig-core/rigcore/common/config.py",
+     r'(?m)^APP_HOST_PROJECTS_ROOT_DEFAULT = "[^"]*"$',
+     'APP_HOST_PROJECTS_ROOT_DEFAULT = "/srv/projects"',
+     "the app host's spelling is this rig's own; the published default is neutral"),
+    ("devtools-stacks/rig-core/rigcore/common/config.py", r"(?m)^ROOT_ALIASES = \(.*\)$",
+     'ROOT_ALIASES = ("/srv/projects",)',
+     "the alias list is every spelling this rig's tree had during the move; a published registration "
+     "starts from the neutral one"),
+    # The twin block's two assignment lines carry trailing comments (the config.py ones do not), and the
+    # comments are this rig's own answer, not a description of the setting - "this host's view today",
+    # "the path worktree add records there". So the match takes the whole line, or the published copy
+    # would read a neutral default explained as this installation's live path.
+    ("devtools-stacks/host-scripts/rigconf.py", r'(?m)^PROJECTS_ROOT_DEFAULT = "[^"]*".*$',
+     'PROJECTS_ROOT_DEFAULT = "/srv/projects"  # a host writes its own view in /etc/rig.conf '
+     '(PROJECTS_ROOT)',
+     "the twin of the config.py row above: the two blocks hold the same defaults, and the sentence that "
+     "described this host's live view is replaced by the documented door"),
+    ("devtools-stacks/host-scripts/rigconf.py",
+     r'(?m)^APP_HOST_PROJECTS_ROOT_DEFAULT = "[^"]*".*$',
+     'APP_HOST_PROJECTS_ROOT_DEFAULT = "/srv/projects"  # a host writes its own in /etc/rig.conf '
+     '(APP_HOST_PROJECTS_ROOT)',
+     "the twin of the config.py row above, and the comment included: it named this rig's own path as if "
+     "it were a reader's"),
+    ("devtools-stacks/host-scripts/rigconf.py", r"(?m)^ROOT_ALIASES = \(.*\)$",
+     'ROOT_ALIASES = ("/srv/projects",)',
+     "the twin of the config.py row above"),
+    # The hooks file's default is this operator's own workspace path; a published host writes its own.
+    ("devtools-stacks/rig-core/rigcore/common/config.py",
+     r'_setting\("HOOKS_PATH", "/hooks.json" if _IN_CONTAINER else "[^"]*"\)',
+     '_setting("HOOKS_PATH", "/hooks.json" if _IN_CONTAINER else "/var/lib/rig/hooks.json")',
+     "the host-side default named this operator's own tree; a reader installs its own path, and the "
+     "container-side default is already the generic one"),
 ]
 
 # What must never travel, with the reason. Everything not named above is excluded by default; these are
@@ -307,6 +421,11 @@ EXCLUDE_NOTES = [
      "`language-consistency`, where it is the *older* text - shipping both would publish a fixed file and "
      "its unfixed twin side by side"),
     ("*/ROLLBACK-*.md", "this installation's own incident records"),
+    ("devtools-stacks/sync/",
+     "the sync unit registry and the global ignore list: this installation's unit names, its third-party "
+     "storage pairs and its paths. The rigcore code reads a rig's registry from its own panel wherever "
+     "it runs, and `rig-core/install` stages these files in only when it finds them, so the decision is "
+     "that they stay with the installation that made them"),
     ("README.md, README.uk.md, docs/README-core.md",
      "written about this repository as a private mirror; the export opens with README-public.draft.md"),
     ("TROUBLESHOOTING.md",
@@ -345,6 +464,12 @@ DELIBERATE = [
     "devtools-stacks/systemd/ollama.service",
     "devtools-stacks/systemd/ollama-watchdog.*",
     "devtools-stacks/systemd/rig-health.*",
+    # The sync unit registry and the global ignore list: this installation's unit names, its third-party
+    # storage pairs and its paths. `rig-core/install` stages `devtools-stacks/sync` into the release only
+    # when it is present, and a new rig fills the same registry from its own panel, so the decision is
+    # that it does not travel - recorded here so the "nobody decided" check stays quiet about something
+    # that was, in fact, decided.
+    "devtools-stacks/sync/*",
 ]
 
 README = ("README-public.draft.md", "README.md")

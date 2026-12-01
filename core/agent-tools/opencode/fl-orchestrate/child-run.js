@@ -3,11 +3,11 @@
 // Moved out of runner.js unchanged: the methods are installed on RunManager.prototype (see the end of runner.js), so `this` is the RunManager.
 
 import { tierDifficulty } from "./routes.js";
-import { classifyChildError } from "./errors.js";
+import { classifyChildError, childErrorDetail } from "./errors.js";
 import { bandOf, costProblem, isPaidBand, takeReservation } from "./paid-policy.js";
 import { ERR, validateStageResult, extractFinalJson, isTestCommand, laneBand, effectiveEscalation } from "./contracts.js";
 import { EXEC_ROLES, PERMISSION_ALIASES, WRITE_ROLES } from "./roles.js";
-import { HANDOFF_MAX_CHARS, stageContractRule, stageRules } from "./handoffs.js";
+import { HANDOFF_MAX_CHARS, stageContractRule, stageRules, taskBriefLine } from "./handoffs.js";
 import { sleep } from "./runner.js";
 
 const CARRY_PATCH_MAX = 6000;
@@ -240,7 +240,7 @@ export const childRunMethods = {
             stage.status = "failed";
             return { done: true };
           }
-          if (role === "reviewer" || role === "debugger") {
+          if (role === "reviewer" || stage.requiredReview) {
             // A reviewer's critical finding is a quality failure of the AUTHOR stage (00-architecture 6).
             if (critical) return this._failAuthor(run, stage, outcome);
             stage.status = "failed";
@@ -254,10 +254,12 @@ export const childRunMethods = {
             return { done: true };
           }
           if (outcome.revisable && !isWrite) {
-            // Read-only stage reported changes: report findings, no writes.
+            // Read-only stage reported changes: report findings, no writes. The first finding stays in the
+            // diagnostic so a critical read-only diagnosis is not only a bare "changes" note.
+            const first = String(outcome.problems[0] ?? "").slice(0, 120);
             stage.status = "passed";
             stage.result = outcome.result;
-            run.diagnostics.push(`stage ${stage.id}: gate 'changes' in read-only mode - findings reported, no edits made`);
+            run.diagnostics.push(`stage ${stage.id}: gate 'changes' in read-only mode - findings reported, no edits made${first ? `; first finding: ${first}` : ""}`);
             return { done: true };
           }
           const r = await this._qualityFailure(run, stage, band, ctx, laneChoice, {
@@ -730,6 +732,16 @@ export const childRunMethods = {
   },
 
   async _attemptChildInner(run, stage, role, agent, laneChoice, isWrite) {
+    let handoff;
+    try {
+      if (run.briefFile) {
+        if (stage.dialog?.childID && !run._dry) taskBriefLine(run);
+        else handoff = this._handoff(run, stage, role, isWrite);
+      }
+    } catch (error) {
+      const detail = error?.code ?? error.message;
+      return { kind: "blocked", code: ERR.INVALID_REQUEST, message: `Cannot read required @spec: ${detail}` };
+    }
     if (stage.dialog?.childID && !run._dry) {
       // The stage asked and was answered: the answers go into the SAME child session as the next user message.
       const continued = await this._continueDialog(run, stage, role, agent, laneChoice, isWrite);
@@ -769,7 +781,7 @@ export const childRunMethods = {
       }
 
       // Passing prompt.tools would replace the session's rules in OpenCode 1.19.5.
-      const handoff = this._handoff(run, stage, role, isWrite);
+      handoff ??= this._handoff(run, stage, role, isWrite);
       const outcome = await this._promptChild(run, {
         sessionID: childID,
         directory: this.directory,
@@ -847,13 +859,14 @@ export const childRunMethods = {
   // messages of earlier rounds of the same child session that are already counted.
   async _processTurn(run, stage, role, isWrite, childID, outcome, paidSession, skip = 0) {
     await this._recordChildUsage(run, stage, childID, outcome, paidSession, skip);
+    if (run._cancelRequested) return { kind: "cancelled" };
     if (outcome.kind !== "response") return outcome;
     const res = outcome.response;
     const info = res?.data?.info ?? res?.info;
     const parts = res?.data?.parts ?? res?.parts ?? [];
     if (outcome.kind === "response" && info?.error) {
       const name = String(info.error?.name ?? "Error");
-      const detail = `child error: ${name}`;
+      const detail = childErrorDetail(info.error);
       // A structured-output failure means the model did not deliver a usable StageResult: quality, not transport.
       if (name === "StructuredOutputError") {
         return { kind: "invalid", code: ERR.INVALID_STAGE_OUTPUT, message: detail, diff: isWrite ? await this._childDiff(childID, info?.parentID) : [] };
@@ -872,7 +885,7 @@ export const childRunMethods = {
           return { kind: "error", code: ERR.CHILD_ERROR, message: detail };
       }
     }
-    const text = parts.filter((p) => p?.type === "text" && typeof p.text === "string").map((p) => p.text).join("\n");
+    const text = parts.filter((p) => p?.type === "text" && !p.synthetic && !p.ignored && typeof p.text === "string").map((p) => p.text).join("\n");
     const json = extractFinalJson(text);
     const bad = json.ok ? validateStageResult(json.value, stage.id, role) : null;
     if (!json.ok || !bad.ok) {
@@ -880,14 +893,14 @@ export const childRunMethods = {
       return { kind: "invalid", code: ERR.INVALID_STAGE_OUTPUT, message: json.ok ? bad.errors.slice(0, 3).join("; ") : json.reason,
         diff: isWrite ? await this._childDiff(childID, info?.parentID) : [] };
     }
-    stage.result = json.value;
-    this._recordEnvironmentIssues(run, stage, json.value);
     // A stage that asks (any role: questions, or status needs_input): the run waits for the answers and the stage
     // continues in the SAME child session (or proceeds on assumptions when questions.mode is recommended).
     const asked = Array.isArray(json.value.questions) ? json.value.questions : [];
     const needsInput = json.value.status === "needs_input";
     if (needsInput && run._dry) return { kind: "invalid", code: ERR.INVALID_STAGE_OUTPUT, message: "needs_input in a dry run: nothing can be asked" };
     if (!run._dry && !stage.side && (asked.length || needsInput)) {
+      stage.result = json.value;
+      this._recordEnvironmentIssues(run, stage, json.value);
       const verdict = this._stageQuestions(run, stage, role, asked, needsInput);
       if (verdict === "wait") {
         stage.dialog = { childID };
@@ -903,6 +916,11 @@ export const childRunMethods = {
     // Diff evidence for write stages (spec 11 step 5): read the actual diff.
     const diff = isWrite ? await this._childDiff(childID, info?.parentID) : [];
     const nativeParts = role === "tester" || stage.requiredReview ? await this._childToolParts(childID) : [];
+    if (run._cancelRequested) return { kind: "cancelled" };
+    if (stage.result !== json.value) {
+      stage.result = json.value;
+      this._recordEnvironmentIssues(run, stage, json.value);
+    }
     const gate = this._gate(run, stage, role, json.value, diff, isWrite, nativeParts);
     if (gate.ok) return { kind: "pass" };
     return { kind: "gate", problems: gate.problems, revisable: gate.revisable, result: json.value, diff };
@@ -969,6 +987,7 @@ export const childRunMethods = {
         parts: [{ type: "text", text: handoff }],
       }, stage.role, { stage, isWrite: true });
       await this._recordChildUsage(run, stage, childID, outcome, paidSession);
+      if (run._cancelRequested) return { kind: "cancelled" };
       if (outcome.kind !== "response") return outcome.kind === "cancelled" || outcome.providerRetry ? outcome : { ...outcome, kind: "technical" };
       const res = outcome.response;
       const info = res?.data?.info ?? res?.info;
@@ -977,19 +996,20 @@ export const childRunMethods = {
         const name = String(info.error?.name ?? "Error");
         if (name === "StructuredOutputError") return { kind: "failed" };
         const cls = classifyChildError(info.error);
-        const message = `child error: ${name}`;
+        const message = childErrorDetail(info.error);
         if (cls === "unavailable") return { kind: "unavailable", message, retryAfterMs: retryAfterMs(info.error, this.now()) };
         if (cls === "auth" || cls === "context_overflow") return { kind: "unavailable", message, retryAfterMs: null };
         return { kind: "technical", message };
       }
-      const text = parts.filter((p) => p?.type === "text" && typeof p.text === "string").map((p) => p.text).join("\n");
+      const text = parts.filter((p) => p?.type === "text" && !p.synthetic && !p.ignored && typeof p.text === "string").map((p) => p.text).join("\n");
       const json = extractFinalJson(text);
       if (!json.ok) return { kind: "failed" };
       const v = validateStageResult(json.value, stage.id, stage.role);
       if (!v.ok) return { kind: "failed" };
+      const diff = await this._childDiff(childID, info?.parentID);
+      if (run._cancelRequested) return { kind: "cancelled" };
       stage.result = json.value;
       this._recordEnvironmentIssues(run, stage, json.value);
-      const diff = await this._childDiff(childID, info?.parentID);
       if (!this._gate(run, stage, stage.role, json.value, diff, true).ok) return { kind: "failed" };
       // A higher-band rewrite may touch files the previous child changed without a verified diff: the review
       // must read them too (they come from a native session diff, not from a model claim).

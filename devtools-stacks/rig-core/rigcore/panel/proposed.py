@@ -20,6 +20,7 @@ import re
 import subprocess
 import time
 
+import rigcore.common.checkplan as _plan
 import rigcore.common.filestore as _fs
 import rigcore.common.scrub as _scrub
 import rigcore.common.taskfile as _taskfile
@@ -172,10 +173,11 @@ def read_all(projects_root, projects, now=None, stale=None):
     proposed task, the project with the most first. `held`: its tree is one the panel commits nothing in (`taskedit.tree_held`, the rig's own)."""
     now = time.time() if now is None else now
     found = []
-    for project in projects:
-        rows = read_project(os.path.join(projects_root, *project.split("/")), project, now)
-        if rows:
-            found.append({"project": project, "count": len(rows), "held": rows[0]["held"], "tasks": rows})
+    with _plan.packs_snapshot():                       # one cold collection: the toolchain manifests are read once for every project's readiness, not once per row's check
+        for project in projects:
+            rows = read_project(os.path.join(projects_root, *project.split("/")), project, now)
+            if rows:
+                found.append({"project": project, "count": len(rows), "held": rows[0]["held"], "tasks": rows})
     found.sort(key=lambda entry: (-entry["count"], entry["project"]))
     return {"total": sum(entry["count"] for entry in found), "projects": found, "severities": list(_taskfile.SEVERITIES),
             "stale_days": stale_days() if stale is None else stale}

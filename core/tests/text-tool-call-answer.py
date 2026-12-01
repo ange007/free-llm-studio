@@ -15,10 +15,12 @@ Plain assertions: `python3 tests/text-tool-call-answer.py`.
   5. the failing mark takes it as it takes any empty answer: a head whose answers are mostly text calls is marked failing on its lane
 """
 import asyncio
+import atexit
 import importlib
 import importlib.machinery
 import importlib.util
 import os
+import shutil
 import sys
 import tempfile
 import types
@@ -143,6 +145,7 @@ recent_rows, medians, _lanes = lp.stats_rows([texted_call, plain_call], NOW0 + 6
 check("every count that decides on an empty answer holds that one definition: the stamped row is `empty` (no seconds) and no sample of the day, the plain one an answer",
       [(entry[2], entry[4]) for entry in sorted(recent_rows, key=lambda entry: entry[1])] == [(None, "empty"), (5.0, "ok")] and medians["openai/vendor/m"][0] == 1, recent_rows)
 WORK = tempfile.mkdtemp(prefix="text-tool-call-")
+atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 os.environ["LITELLM_CONFIG"] = os.path.join(WORK, "config.yaml")
 os.environ["FREE_LLM_ETC"] = WORK
 os.environ["FREE_LLM_LIB"] = os.path.join(HERE, "..", "lib")

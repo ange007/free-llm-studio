@@ -56,6 +56,49 @@ def _run(repo, *args):
                           capture_output=True, text=True, env=dict(os.environ, **ENV_BASE))
 
 
+def test_a_key_shaped_file_in_the_tree_makes_the_public_build_refuse(tmp_path):
+    """A tracked key-shaped file must stop the build before git init and before the first commit.
+
+    Before this guard the scan set `leak=1` and never read it: the build printed `KEY? <path>` and
+    still exited 0, creating the public repository. The key below is assembled at run time so the test
+    text itself stays clear of the scanner, while the committed bytes match the real shape.
+    """
+    repo = _repo(tmp_path)
+    key = "sk-" + "Ab3dEfGh12JkLmNoPqRsTuVwXyZ0123456789abcdEFG"
+    _write(repo, "docs/leaky.md", "OPENAI_API_KEY=%s\n" % key)
+    _commit(repo, "leak")
+    out = tmp_path / "out"
+    done = _run(repo, "--ref", "HEAD", "--out", str(out))
+    assert done.returncode != 0
+    assert "KEY?" in done.stdout
+    assert "NOT ready" in done.stdout
+    assert not (out / ".git").exists()
+
+
+def test_the_clean_tree_still_builds_after_the_refusal_guard(tmp_path):
+    """The clean fixture must still build: the guard refuses only when a key shape really is there."""
+    repo = _repo(tmp_path)
+    out = tmp_path / "out"
+    done = _run(repo, "--ref", "HEAD", "--out", str(out))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (out / ".git").exists()
+
+
+def test_a_scan_that_cannot_run_refuses_instead_of_passing(tmp_path):
+    """A scan that cannot run (grep exit 2) is a refusal, not "no keys found".
+
+    The clean-tree tests cannot reach this: with the pattern table gone the scan itself breaks, and a
+    broken gate must not open.
+    """
+    repo = _repo(tmp_path)
+    os.remove(repo / "rig" / "key-shapes.pcre")
+    out = tmp_path / "out"
+    done = _run(repo, "--ref", "HEAD", "--out", str(out))
+    assert done.returncode != 0
+    assert "NOT ready" in done.stdout
+    assert not (out / ".git").exists()
+
+
 def test_ignored_files_and_task_records_do_not_travel_a_tracked_file_does(tmp_path):
     repo = _repo(tmp_path)
     out = tmp_path / "out"

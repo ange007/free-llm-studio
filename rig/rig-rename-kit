@@ -584,9 +584,14 @@ def repo_main(argv):
 # ---------------------------------------------------------------------------------------------------- the owner's PC
 
 def claude_dirs():
-    """Claude Code's per-project folders on this machine (WSL's own and, through /mnt/c, Windows's): their names derive from the path."""
+    """Claude Code's per-project folders on this machine: its own side's, and - when this shell
+    has a Windows drive mounted into it (WSL puts the C: drive at /mnt/c on the operator's PC) -
+    the Windows side's too, whose names derive from the path the same way. A host without that
+    mount is never asked about the Windows side: the glob is the mount's, not a fact of this code."""
     import glob
-    bases = [os.path.expanduser("~/.claude/projects")] + glob.glob("/mnt/c/Users/*/.claude/projects")
+    bases = [os.path.expanduser("~/.claude/projects")]
+    if os.path.isdir("/mnt/c/Users"):
+        bases += glob.glob("/mnt/c/Users/*/.claude/projects")
     return [os.path.join(b, n) for b in bases if os.path.isdir(b) for n in sorted(os.listdir(b)) if n.endswith("-Domains-" + OLD)]
 
 

@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""rig-ops-mcp - the one secret the rig-ops HTTP route asks for, and the door that route publishes.
+
+rig/mcp/rig_ops.py has two transports (rig/mcp/README.md): stdio, which is the operator's own process on
+the Windows PC, and `--http` (streamable-http), which the opencode container can call and which
+therefore runs on the devtools host itself. That route is a door anyone on the LAN can reach, so it
+speaks exactly one bearer - and this tool is where that bearer lives.
+
+    rig-ops-mcp status    does the token file exist, does it match, what is listening (json)
+    rig-ops-mcp token     mint the token if it is missing; keep it if it is there
+
+The file is `KEY=value` text (`/etc/rig-ops/token.env`, 0600, root), read by two readers and nothing
+else: rig-ops-mcp.service's EnvironmentFile (the server route) and the opencode stack's compose
+env_file (the container client) - one secret, two readers, never an argument, never a log line. The
+value is never printed: `status` says how many characters it holds, which is enough to tell a file
+that was emptied from a real one. rig-ops-mcp.service's ExecStartPre calls `token`, so a fresh host
+mints its own bearer at first start; rig-stack-env only declares the name (empty) in the opencode
+stack's `.env`, the token file's env_file wins.
+
+--rotate makes a new token on purpose: the clients that hold the old one (the container's env) get it
+at their next `rig-opencode up`, and a live http session carrying the old one stops being answered.
+"""
+import argparse
+import json
+import os
+import secrets
+import stat
+import sys
+
+sys.path.insert(0, "/usr/local/lib")
+import envfile                     # every KEY=value file: one reader, one writer
+
+TOKEN_ENV = os.environ.get("RIG_OPS_TOKEN_FILE") or "/etc/rig-ops/token.env"
+KEY = "RIG_OPS_TOKEN"
+PORT = 8941
+
+
+def token_state():
+    """(exists, length) of the token file - the length says "a real value here" without showing it."""
+    value = envfile.get(TOKEN_ENV, KEY)     # "" when the file is missing or unreadable
+    return (os.path.exists(TOKEN_ENV), len(value))
+
+
+def mint(rotate=False):
+    """Write the token file if it is missing (or on --rotate). Returns 0/1; never prints the token."""
+    have, length = token_state()
+    if have and length and not rotate:
+        print("%s: %s already holds a token (%d characters); kept (rig-ops-mcp token --rotate to replace it)"
+              % (KEY, TOKEN_ENV, length))
+        return 0
+    value = secrets.token_urlsafe(32)
+    problem = envfile.set_values(TOKEN_ENV, {KEY: value})
+    if problem:
+        print("cannot write %s: %s" % (TOKEN_ENV, problem))
+        return 1
+    print("%s: %s now holds a %d-character token (%s)"
+          % (KEY, TOKEN_ENV, len(value), "replaced" if have else "minted"))
+    return 0
+
+
+def status():
+    have, length = token_state()
+    mode = None
+    if have:
+        mode = stat.S_IMODE(os.stat(TOKEN_ENV).st_mode)
+    listening = False
+    with open("/proc/net/tcp", "r", encoding="ascii", errors="replace") as fh:
+        for line in fh:
+            parts = line.split()
+            if len(parts) > 3 and parts[3] == "0A":
+                listening = listening or int(parts[1].split(":")[1], 16) == PORT
+    print(json.dumps({"token_env": TOKEN_ENV, "present": bool(have and length),
+                      "characters": length, "mode": mode and oct(mode),
+                      "port": PORT, "listening": listening}, sort_keys=True))
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("verb", nargs="?", default="status", choices=("token", "status"))
+    ap.add_argument("--rotate", action="store_true", help="replace the token on purpose: clients pick the new one at their next start")
+    args = ap.parse_args(argv)
+    if args.verb == "token":
+        return mint(args.rotate)
+    return status()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

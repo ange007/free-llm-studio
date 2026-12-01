@@ -34,7 +34,7 @@ from test_inbox_page import _context
 PROJECTS = {"ok": True, "projects": [], "tasks": 0, "count": 0, "gaveup": 0, "order": [], "stale": False}
 PROPOSED = {"ok": True, "projects": []}
 SETTINGS = {"ok": True, "schema": [], "values": {}}
-FILES = [{"path": "README.md", "bytes": 40}, {"path": ".gitignore", "bytes": 80}, {"path": "docs/TASKS/.gitkeep", "bytes": 0}]
+FILES = [{"path": "README.md", "bytes": 40}, {"path": ".gitignore", "bytes": 88}]      # a new project starts on the task store: no placeholder is tracked
 EXISTING = {"shop-old"}     # a name the mock already has on disk: the local preview is refused `exists` and the form offers adopt
 
 DIALOG = "dialog.ask[open]"

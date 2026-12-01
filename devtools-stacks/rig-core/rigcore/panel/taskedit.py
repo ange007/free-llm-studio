@@ -3,9 +3,7 @@
 `GET /api/dash/task-edit` (`read`) gives the fields the form shows; `POST` (`apply`) writes them. The text edits keep what they do not touch: a
 front-matter field is replaced in place (`taskfile.set_fields`; a new one goes at the end), the title is the `# ` line and the goal is everything
 under it, boxes and sections included. The fields a room verifies its work by are edited here too (2026-11-02: two agents could fix 7 of 45
-not-ready drafts through a door without them, most findings being in `evidence`): `evidence` (a list), `files`, `check`; the answer says what the readiness check reads in the file as written. A change is ONE commit on the project's working branch through a scratch worktree
-(`rigcore.split.commit_files`, authored `owner`), never a push; a move is the old path removed and the new one added in the same commit. The route
-refuses while a room works the task (`rigcore.panel.working`) before this runs.
+not-ready drafts through a door without them, most findings being in `evidence`): `evidence` (a list), `files`, `check`; the answer says what the readiness check reads in the file as written. A change is ONE commit - on the project's working branch through a scratch worktree (`rigcore.split.commit_files`, authored `owner`) until the project is cut over, and in the task store (`rigcore.common.taskstore`, design C1) after it, with the blob the form was built from as the expected one. Never a push; a move is the old path removed and the new one added in the same commit. The route refuses while a room works the task (`rigcore.panel.working`) before this runs.
 
 Where a task is: `proposed` is `docs/TASKS/proposed/`, `queue` is `docs/TASKS/`, `done` is `docs/TASKS/done/`, `rejected` is `docs/TASKS/rejected/`
 (a file in `done/` whose `status:` says rejected reads as rejected too). The owner's "priority" of a task is its `severity`: the one rank the
@@ -23,6 +21,7 @@ import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
 import rigcore.common.taskfile as _taskfile
 import rigcore.common.taskready as _taskready
+import rigcore.common.taskstore as _taskstore
 from rigcore import _legacy_panel
 from rigcore import split as _split
 
@@ -37,7 +36,8 @@ MAX_ITEMS, MAX_ITEM = 40, 2000                         # evidence items / files,
 SAFE_PATH = re.compile(r"^[A-Za-z0-9_.@+-][A-Za-z0-9_.@+/-]*$")      # a `files` entry: a project-relative path, never absolute
 AUTHOR = ("owner", "owner@panel")
 STATUS = {"no_task": 404, "duplicate": 409, "commit": 409, "target_exists": 409, "unchanged": 400, "not_ready": 422, "id_taken": 409, "held": 409,
-          "not_draft": 409, "fix_unavailable": 502, "fix_unreadable": 502, "fix_none": 422}
+          "not_draft": 409, "fix_unavailable": 502, "fix_unreadable": 502, "fix_none": 422, "stale": 409}
+_BLOB_RE = re.compile(r"^[0-9a-f]{40}$")
 
 
 def _say(code, **named):
@@ -133,7 +133,11 @@ def _waits_on_itself(root, task, wanted):
 
 
 def read_form(project, task):
-    """`(answer, http status)`: the task as the edit form shows it."""
+    """`(answer, http status)`: the task as the edit form shows it.
+
+    A cut-over project reads its task files from the store (`taskfile.place_rev`), and the answer carries `blob`: the blob of the file this
+    form was built from. `apply` sends it back, so an edit made on a form that went stale is refused by name instead of silently overwriting
+    what changed meanwhile (design C1). A project that is not cut over reads the branch, and carries no blob."""
     if project not in _legacy_panel.known_projects() or not ID_RE.match(str(task or "")):
         return _say("bad_ref")
     root = os.path.join(_legacy_panel.PROJECTS_ROOT, project)
@@ -141,8 +145,11 @@ def read_form(project, task):
     if not found:
         return _say("no_task")
     state, rel = found[0]
-    meta, text = _taskfile.read_task(os.path.join(root, *rel.split("/")), 10 ** 7)
-    meta = meta or {}
+    store = _taskfile.cut_over(root)
+    blob, text = (_taskstore.store_read(root, rel) if store else ("", ""))
+    if not text:
+        blob, text = "", _taskfile.read_task(os.path.join(root, *rel.split("/")), 10 ** 7)[1]
+    meta = _taskfile.parse(text)[0] or {}
     flat = _taskfile.flat(meta)
     title, goal = title_goal(_fence(text)[1])
     return {"ok": True, "project": project, "task": task, "state": state, "path": rel, "title": title, "goal": goal,
@@ -150,7 +157,8 @@ def read_form(project, task):
             "check": " ".join(str(flat.get("check") or "").split()),
             "severity": _taskfile.severity(meta.get("severity")), "depends_on": depends_ids(meta.get("depends_on")),
             "status": flat.get("status", ""), "front_matter": bool(_fence(text)[0]), "severities": list(_taskfile.SEVERITIES), "states": list(STATES),
-            "others": sorted(_known_ids(root) - {task}), "duplicate": [s for s, _r in found[1:]], "ready": readiness(root, text)}, 200
+            "others": sorted(_known_ids(root) - {task}), "duplicate": [s for s, _r in found[1:]], "ready": readiness(root, text),
+            "blob": blob or ""}, 200
 
 
 def evidence_items(value):
@@ -248,8 +256,11 @@ def apply(data):
     if len(found) > 1:
         return _say("duplicate", names=", ".join("%s (%s)" % (state, rel) for state, rel in found))
     state, rel = found[0]
-    meta, text = _taskfile.read_task(os.path.join(root, *rel.split("/")), 10 ** 7)
-    meta = meta or {}
+    store = _taskfile.cut_over(root)
+    _blob, text = (_taskstore.store_read(root, rel) if store else ("", ""))
+    if not text:
+        _blob, text = "", _taskfile.read_task(os.path.join(root, *rel.split("/")), 10 ** 7)[1]
+    meta = _taskfile.parse(text)[0] or {}
     target = str(data.get("to") or state)
     if target not in STATES:
         return _say("bad_target", values=", ".join(STATES))
@@ -285,6 +296,7 @@ def apply(data):
     head, body = _fence(text)
     if changes and not head:
         return _say("no_front")
+    changed_fields = sorted(changes)                                    # the field names, before `changes` becomes the write's own map below
     new = _taskfile.set_fields(text, changes) if changes else text
     if title is not None or goal is not None:
         new_head, new_body = _fence(new)
@@ -303,15 +315,25 @@ def apply(data):
     message = "task: %s %s by the owner" % (task, ("moved %s -> %s" % (state, target)) if new_rel != rel else "edited")
     if open_findings:
         message += " (queued anyway: %s)" % ", ".join(item["code"] for item in open_findings)
-    sha, why = _split.commit_files(root, _legacy_panel.PROJECTS_ROOT, "owner-edit-%s" % task, {new_rel: new} if new_rel == rel else {rel: None, new_rel: new},
-                                   message, author=AUTHOR)
+    if _taskfile.cut_over(root):                              # design W1/C1: the store is the one writer, and the form's blob the expected one
+        fresh, stored = _taskstore.NEW, _taskstore.store_read(root, rel)
+        expected = str(data.get("blob") or "")
+        if not _BLOB_RE.match(expected):
+            expected = stored[0] or fresh          # a form that carries no blob: the tip is what it is expected at
+        changes = {rel: (expected, None), new_rel: (fresh, new)} if new_rel != rel else {rel: (expected, new)}
+        sha, why = _taskstore.commit_copy(root, changes, message, author=AUTHOR, project=project)
+        if not sha and "changed meanwhile" in why:
+            return _say("stale", path=rel if new_rel == rel else "%s -> %s" % (rel, new_rel), why=why)
+    else:
+        sha, why = _split.commit_files(root, _legacy_panel.PROJECTS_ROOT, "owner-edit-%s" % task, {new_rel: new} if new_rel == rel else {rel: None, new_rel: new},
+                                       message, author=AUTHOR)
     _legacy_panel._CACHE.pop("dash_tasks", None)
     _legacy_panel._CACHE.pop("dash_proposed", None)             # `rigcore.panel.proposed.CACHE_KEY`: the Proposals page and its badge read the folder this may have changed
     _legacy_panel._CACHE.pop("panel_now", None)                 # `/api/now` carries the badge (`pageactions.panel_now`, 15 s warm): it must not show the count from before this
     if not sha:
         return _say("commit", why=why[:200])
     return {"ok": True, "commit": sha[:12], "state": target, "path": new_rel, "moved": new_rel != rel,
-            "changed": sorted([key for key, value in (("title", title), ("goal", goal)) if value is not None] + list(changes)),
+            "changed": sorted([key for key, value in (("title", title), ("goal", goal)) if value is not None] + changed_fields),
             "ready": readiness(root, new)}, 200
 
 

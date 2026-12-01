@@ -18,9 +18,11 @@ registry (the provider that documents its limit per key) and the fixture policy;
   5. the planner says per account how many lanes share the key and the busiest minute seen against the limit.
 """
 import asyncio
+import atexit
 import json
 import os
 import random
+import shutil
 import sys
 import tempfile
 import time
@@ -29,6 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 sys.path[:0] = [os.path.join(ROOT, "lib"), os.path.join(ROOT, "litellm")]
 SCRATCH = tempfile.mkdtemp(prefix="key-rpm-cap-")
+atexit.register(shutil.rmtree, SCRATCH, ignore_errors=True)
 os.environ["PROVIDER_REGISTRY"] = os.path.join(ROOT, "litellm", "providers-registry.json")
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
 os.environ["QUOTA_GATE_DIR"] = SCRATCH

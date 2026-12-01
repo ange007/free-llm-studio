@@ -22,8 +22,15 @@ def ops(monkeypatch):
 
     fake = types.ModuleType("mcp.server.fastmcp")
     fake.FastMCP = FastMCP
-    for name in ("mcp", "mcp.server"):
+    for name in ("mcp", "mcp.server", "mcp.server.auth"):
         monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    _stub = type("_Stub", (), {"__init__": lambda self, *a, **k: None})
+    provider = types.ModuleType("mcp.server.auth.provider")
+    provider.TokenVerifier, provider.AccessToken = _stub, _stub
+    monkeypatch.setitem(sys.modules, "mcp.server.auth.provider", provider)
+    settings = types.ModuleType("mcp.server.auth.settings")
+    settings.AuthSettings = _stub
+    monkeypatch.setitem(sys.modules, "mcp.server.auth.settings", settings)
     monkeypatch.setitem(sys.modules, "mcp.server.fastmcp", fake)
     spec = importlib.util.spec_from_file_location("rig_ops_message_test", conftest.REPO_ROOT + "/rig/mcp/rig_ops.py")
     module = importlib.util.module_from_spec(spec)

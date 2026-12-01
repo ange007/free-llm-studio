@@ -16,9 +16,11 @@ lists every name a key is known by.
   8. a basket carried over from the last catalogue is rated again
   9. the index carries the names each key answers to, and they are no score
 """
+import atexit
 import importlib.machinery
 import importlib.util
 import os
+import shutil
 import sys
 import tempfile
 
@@ -195,6 +197,7 @@ check("`usable` says what rates something", rating_match.usable(row(1.0)) and ra
 
 print("-- 6. quality-index-build: a row BenchLM scores nowhere")
 scratch = tempfile.mkdtemp(prefix="rating-match-")
+atexit.register(shutil.rmtree, scratch, ignore_errors=True)
 os.environ.update({"QI_OUT": os.path.join(scratch, "quality-index.json"), "QI_RATINGS": scratch, "QI_CATALOG": os.path.join(scratch, "model-catalog.json")})
 loader = importlib.machinery.SourceFileLoader("quality_index_build_t", os.path.join(ROOT, "litellm", "quality-index-build"))
 spec = importlib.util.spec_from_loader("quality_index_build_t", loader)

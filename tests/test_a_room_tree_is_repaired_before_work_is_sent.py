@@ -140,7 +140,7 @@ def tree(bridge, monkeypatch):
     seen = {"ensure": [], "notes": [], "answer": (True, ""), "guard": ""}
     monkeypatch.setattr(T._room, "guard_missing", lambda cid: seen["guard"])
     monkeypatch.setattr(T._git, "ensure_task_tree",
-                        lambda home, projects, branch: seen["ensure"].append(branch) or seen["answer"])
+                        lambda home, projects, branch, task="": seen["ensure"].append((branch, task)) or seen["answer"])
     monkeypatch.setattr(T._git, "task_home", lambda cid, row=None: "/workspace/.worktrees/r/demo")
     monkeypatch.setattr(T._notify, "card_note", lambda cid, text, keyboard=None: seen["notes"].append(text))
     return T, bridge.module, seen
@@ -155,7 +155,7 @@ def test_a_room_without_its_own_tree_has_nothing_to_check(tree):
 def test_a_repairable_tree_is_ready_and_a_stale_error_is_cleared(tree):
     T, b, seen = tree
     b.save_goal("c1", _row(tree_error={"why": "old", "at": 1.0}))
-    assert T.room_tree_ready("c1") == (True, "") and seen["ensure"] == ["task/x"]
+    assert T.room_tree_ready("c1") == (True, "") and seen["ensure"] == [("task/x", "")]
     assert "tree_error" not in b.recall_goal("c1")
 
 

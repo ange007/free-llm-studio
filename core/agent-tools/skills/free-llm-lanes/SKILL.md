@@ -34,6 +34,9 @@ Choose the lane by the job, read the live facts, spend nothing without consent. 
 | hard debugging, architecture | `strong`, or `reasoning` for a pure thinking question | slower (up to 120 s per call); use sparingly |
 | images in the input | `vision` | only if `GET /v1/models` lists it (opt-in on the gateway); never send images to another lane |
 
+- Simple does not mean cheap in wasted waiting: a job the main thread can finish in one or two tool calls costs more as a
+  subagent (a brief, a wait, a check) than inline. Send off work that needs its own context window, its own tools, or a
+  different head, not work that is merely small.
 - Prefer the `<lane>-free` variant when it is listed: free rows only, so it can never spend money. The base lane may put a priced row
   behind the free ones (`tail`) or even first (`plan`).
 - Review independence: read `families` (head first) from the author's lane card and the reviewer's lane card; use a reviewer whose
@@ -68,6 +71,35 @@ Choose the lane by the job, read the live facts, spend nothing without consent. 
 - 429, "quota", a held lane, a timeout storm: wait and retry with backoff, or move to another free lane. Never switch to
   a paid or included lane because the free one is busy; report it and let the user decide.
 - A subagent that loops without progress is spending allowance others share: stop it after a few steps (set `steps`) and report.
+
+## 4a. The model provider's own limits (not the gateway's)
+
+A lane error is not always the gateway's. An answer like "the usage limit has been reached", "rate limit exceeded" or
+"insufficient quota" can be the *model provider's* cap behind the row the lane currently points at, coming back with the
+gateway's 200. It looks like a task failure, so it burns a whole subagent before it says anything.
+
+- Read it as: that row is exhausted for now, not the lane or the gateway. Check which row it was (the lane's card head,
+  the gateway's log or the user) before blaming the job.
+- Move to another free lane (another `-free` variant or another lane) or wait out the limit; the gateway will usually
+  re-point the same lane at a healthy row on its next plan.
+- Do not retry the same subagent in a tight loop: every retry re-runs the prompt against the same exhausted row. One
+  retry after a backoff, then a different lane or a stop.
+- When every free lane hits a provider limit, stop fanning out, tell the user which rows are exhausted and wait or ask.
+  Never fall back to a paid or `included` lane because the free ones are capped.
+- Checkpoint before you wait: park the worktree state and findings on disk (see section 5) so a resumed run does not
+  redo finished work after the limit lifts.
+
+## 4b. The session's model and the subagent's model are two choices
+
+In most clients a subagent inherits the session's model unless it is pinned. When the session runs on one concrete
+provider row (`free-llm/<provider>:<model>`), every subagent inherits that row, and one provider limit on it takes
+down all subagents at once - the symptom is a fan-out where nothing runs.
+
+- Name the lane for the subagent (`free-llm/code`, `free-llm/review`, ...) or configure the subagent agents with their
+  own model (section 6), instead of letting them inherit a row-pinned session model.
+- Switching the session's model does not move an already-running subagent: a resumed subagent session keeps the model
+  it was created with. Start a fresh subagent session to pick up the new model, and carry the state with the brief.
+- Verify one cheap call on the intended lane before a fan-out; a fan-out is where a wrong model choice is most expensive.
 
 ## 5. Brief, verify, clean up
 

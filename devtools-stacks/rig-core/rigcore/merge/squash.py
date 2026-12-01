@@ -109,24 +109,31 @@ if [ -n "$CONF" ]; then
 fi'''
 
 
-def build_script(canon, scratch, base_sha, branch, generated, task=""):
+def build_script(canon, scratch, base_sha, branch, generated, task="", strip=()):
     """The scratch index at `base_sha` with the branch squashed onto it (`git merge-tree --write-tree`, nothing checked out), `docs/TASKS` of
     the result written into `scratch_tree(scratch)`, NOT committed. A conflict whose every path is a generated one (`finish.generated_paths_for`)
     or a task file (`common.taskconflict`: under `docs/TASKS/`, not `task`'s own `done/` file) takes the base's copy; any other prints its paths.
+    `strip` (design C5): paths a cut-over project's merge must not carry - `docs/TASKS` and any tracked `docs/plans/PLAN-<task>*` of a branch
+    cut before the cut-over - removed from the scratch index before the tree is written out, so the base never gains them back.
     Prints `RIG_ADDED:<rc>` (the scratch index), `RIG_BRANCH:<branch head>`, `RIG_AUTOGEN:<paths>` or `RIG_CONFLICTS:<paths>`, then `RIG_BUILT`;
     a merge git cannot make at all (no such branch, unrelated histories) ends before `RIG_BUILT`."""
     q = shlex.quote
     body = (_SQUASH.replace("@BASE@", q(base_sha)).replace("@BRANCH@", q(branch))
             .replace("@GENERATED@", " ".join(q(g) for g in generated) or "''"))
-    return _common.NL.join(scratch_lines(canon, scratch, fresh=True, fail="RIG_ADDED:") + [_taskconflict.shell(task), body, TASKS_OUT, 'echo "RIG_BUILT"'])
+    strip_lines = ([("git rm -r -q --cached --ignore-unmatch %s" % " ".join(q(path) for path in strip))] if strip else [])
+    return _common.NL.join(scratch_lines(canon, scratch, fresh=True, fail="RIG_ADDED:") + [_taskconflict.shell(task), body]
+                           + strip_lines + [TASKS_OUT, 'echo "RIG_BUILT"'])
 
 
-def resolver_patch_script(canon, scratch, base_sha, branch, patch):
+def resolver_patch_script(canon, scratch, base_sha, branch, patch, strip=()):
     """The scratch index at `base_sha` with a resolver's `patch` applied to it (`git apply --cached`), `docs/TASKS` written out as in
-    `build_script`, NOT committed. Prints `RIG_ADDED:<rc>`, `RIG_BRANCH:<branch head>`, `RIG_APPLIED:yes|no` (git's reason after `no`), then the files
+    `build_script`, NOT committed. `strip` (design C5) removes the paths a cut-over project's merge must not carry - `docs/TASKS` and any
+    tracked `docs/plans/PLAN-<task>*` of a branch cut before the cut-over - from the index after the patch, before the tree is written out.
+    Prints `RIG_ADDED:<rc>`, `RIG_BRANCH:<branch head>`, `RIG_APPLIED:yes|no` (git's reason after `no`), then the files
     the patch changes after `RIG_FILES` and its `--shortstat` after `RIG_STAT`."""
     q = shlex.quote
     b64 = base64.b64encode(str(patch).encode("utf-8")).decode("ascii")
+    strip_lines = ([("git rm -r -q --cached --ignore-unmatch %s" % " ".join(q(path) for path in strip))] if strip else [])
     return _common.NL.join(scratch_lines(canon, scratch, fresh=True, fail="RIG_ADDED:") + [
         'git read-tree %s || { echo "RIG_ADDED:1"; exit 0; }' % q(base_sha),
         'echo "RIG_ADDED:0"',
@@ -138,6 +145,7 @@ def resolver_patch_script(canon, scratch, base_sha, branch, patch):
         '  echo "RIG_APPLIED:no"',
         '  tail -c 2000 "$S/patch.err"',
         "fi",
+    ] + strip_lines + [
         TASKS_OUT,
         'echo "RIG_FILES"',
         "git diff --cached --name-only %s" % q(base_sha),

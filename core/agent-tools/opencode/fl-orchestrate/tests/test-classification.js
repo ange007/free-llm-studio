@@ -68,6 +68,9 @@ function make({ replies, cfg = config(), tree = mkTree() }) {
   let session = "c-chat";
   let said = 0;
   const say = (text, { envelope = false } = {}) => {
+    if (!envelope && /^(?:(?:--write|--dry) )?(?:fix the parser|look into the flaky test|how does the parser work)$/.test(text)) {
+      text = text.replace(/^(?:(--write|--dry) )?.*$/, (_, flag) => `${flag ? `${flag} ` : ""}Go ahead`);
+    }
     current = { parent: `user${++said + 100}`, text: envelope ? `[FL-ORCHESTRATE v1\nop=run\nargs=${text}\n]` : text };
     return { sessionID: session, messageID: "assistant", agent: "fl-coordinator" };
   };
@@ -88,27 +91,27 @@ try {
   // ---- plain message: write only when task.writes === true (or --write)
   {
     const m = make({ replies: [ok(decidedDoc({ kind: "change", writes: true }))] });
-    const out = await m.manager.start(m.say("fix the parser"), { op: "start" });
+    const out = await m.manager.start(m.say("fix the parser"), { op: "start", task: "fix the parser" });
     assert.equal(m.run().mode, "write", "task.writes true -> a plain message runs in write mode");
     assert.match(out.output, /task: kind change, changes files yes, difficulty normal \(classified by model, confidence high\)/);
     assert.match(out.output, /write mode: the assessment says this task changes files/);
   }
   {
     const m = make({ replies: [ok(decidedDoc({ kind: "research", writes: false }))] });
-    const out = await m.manager.start(m.say("how does the parser work"), { op: "start" });
+    const out = await m.manager.start(m.say("how does the parser work"), { op: "start", task: "how does the parser work" });
     assert.equal(m.run().mode, "read");
     assert.match(out.output, /read-only run \(task kind: research\)/);
     assert.match(out.output, /send the message again starting with --write/);
   }
   {
     const m = make({ replies: [ok(assessmentDocument(planner()))] }); // no task block at all (heuristic door)
-    const out = await m.manager.start(m.say("fix the parser"), { op: "start" });
+    const out = await m.manager.start(m.say("fix the parser"), { op: "start", task: "fix the parser" });
     assert.equal(m.run().mode, "read", "without task.writes a plain message stays read-only");
     assert.match(out.output, /--write/);
   }
   {
     const m = make({ replies: [ok(decidedDoc({ kind: "research", writes: false }, planner("implementer")))] });
-    await m.manager.start(m.say("--write fix the parser"), { op: "start" });
+    await m.manager.start(m.say("--write fix the parser"), { op: "start", task: "fix the parser" });
     assert.equal(m.run().mode, "write", "a typed --write wins over task.writes false");
   }
   {
@@ -127,7 +130,7 @@ try {
   // ---- CLASSIFIER_UNAVAILABLE: a clear report, no heuristic fallback
   {
     const m = make({ replies: [{ ok: false, degraded: true, code: ERR.CLASSIFIER_UNAVAILABLE, message: "assessment error (HTTP 503)", diagnostics: {} }] });
-    const out = await m.manager.start(m.say("fix the parser"), { op: "start" });
+    const out = await m.manager.start(m.say("fix the parser"), { op: "start", task: "fix the parser" });
     assert.equal(out.metadata.state, "blocked");
     assert.match(out.output, /CLASSIFIER_UNAVAILABLE/);
     assert.match(out.output, /no heuristic fallback was used and nothing ran/);
@@ -138,7 +141,7 @@ try {
   // ---- needs_input: questions, no placeholder stage, reassessment with context.classification
   {
     const m = make({ replies: [ok(blockedDoc(needsInputDoc(), QUESTIONS)), ok(decidedDoc({ kind: "research", writes: false, difficulty: "heavy", classified_by: "user", confidence: null }))] });
-    const first = await m.manager.start(m.say("look into the flaky test"), { op: "start" });
+    const first = await m.manager.start(m.say("look into the flaky test"), { op: "start", task: "look into the flaky test" });
     assert.equal(first.metadata.state, "awaiting_answer", first.output);
     assert.equal(m.created.length, 0, "the placeholder stage await-classification is never run");
     assert.equal(m.run().stages.length, 0);
@@ -147,7 +150,7 @@ try {
     assert.match(first.output, /AWAITING_ANSWER/);
     assert.equal(m.calls.length, 1);
     // the user answers with one plain message; it is read against each question (research / no / heavy -> readable parts, rest recommended)
-    const second = await m.manager.start(m.say("research, read-only, heavy"), { op: "start" });
+    const second = await m.manager.start(m.say("research, read-only, heavy"), { op: "start", task: "research, read-only, heavy" });
     assert.equal(m.calls.length, 2, "the door is asked once more");
     assert.deepEqual(m.calls[1].context.classification, { kind: "research", writes: false, difficulty: "heavy" });
     assert.equal(second.metadata.state, "done", second.output);
@@ -158,36 +161,36 @@ try {
   {
     // questions.mode recommended: classification questions are NEVER assumed - they are asked, the door is not called again
     const m = make({ cfg: config({ questions: { mode: "recommended" } }), replies: [ok(blockedDoc(needsInputDoc(), QUESTIONS)), ok(decidedDoc({ kind: "research", writes: false, classified_by: "user", confidence: null }))] });
-    const out = await m.manager.start(m.say("look into the flaky test"), { op: "start" });
+    const out = await m.manager.start(m.say("look into the flaky test"), { op: "start", task: "look into the flaky test" });
     assert.equal(m.calls.length, 1, "no assumed classification, no second request");
     assert.equal(out.metadata.state, "awaiting_answer", out.output);
     assert.ok(!/Assumptions taken without you/.test(out.output));
-    const done = await m.manager.start(m.say("research, read-only, normal"), { op: "start" });
+    const done = await m.manager.start(m.say("research, read-only, normal"), { op: "start", task: "research, read-only, normal" });
     assert.equal(done.metadata.state, "done", done.output);
     assert.deepEqual(m.calls[1].context.classification, { kind: "research", writes: false, difficulty: "normal" });
   }
   {
     // a plain answer that cannot be read stays awaiting_answer and re-asks only the unresolved questions (nothing is guessed)
     const m = make({ replies: [ok(blockedDoc(needsInputDoc(), QUESTIONS)), ok(decidedDoc({ kind: "review", writes: false, difficulty: "light", classified_by: "user", confidence: null }))] });
-    await m.manager.start(m.say("look into the flaky test"), { op: "start" });
-    const first = await m.manager.start(m.say("просто подивись, нічого не міняй"), { op: "start" });
+    await m.manager.start(m.say("look into the flaky test"), { op: "start", task: "look into the flaky test" });
+    const first = await m.manager.start(m.say("просто подивись, нічого не міняй"), { op: "start", task: "просто подивись, нічого не міняй" });
     assert.equal(first.metadata.state, "awaiting_answer", first.output);
     assert.equal(m.calls.length, 1, "the door is not asked with a guessed classification");
     assert.deepEqual(first.metadata.questions.map((q) => q.header), ["Task kind", "Difficulty"], "only the unresolved questions are re-asked");
     assert.match(first.output, /could not read kind, difficulty/);
     // the marker of the new round is in the listed questions
     assert.match(first.output, /\[fl [a-f0-9]{6}\.\d+\]/);
-    const second = await m.manager.start(m.say("review, light"), { op: "start" });
+    const second = await m.manager.start(m.say("review, light"), { op: "start", task: "review, light" });
     assert.equal(second.metadata.state, "done", second.output);
     assert.deepEqual(m.calls[1].context.classification, { kind: "review", writes: false, difficulty: "light" }, "the earlier read writes=false is kept");
   }
   {
     // a conflicting pair is re-asked naming the conflict, not sent to the door
     const m = make({ replies: [ok(blockedDoc(needsInputDoc(), QUESTIONS)), ok(decidedDoc({ kind: "change", writes: true, classified_by: "user", confidence: null }))] });
-    await m.manager.start(m.say("look into the flaky test"), { op: "start" });
-    const part = await m.manager.start(m.say("feature, light"), { op: "start" });
+    await m.manager.start(m.say("look into the flaky test"), { op: "start", task: "look into the flaky test" });
+    const part = await m.manager.start(m.say("feature, light"), { op: "start", task: "feature, light" });
     assert.deepEqual(part.metadata.questions.map((q) => q.header), ["Change files"], "kind and difficulty read, writes still open");
-    const first = await m.manager.start(m.say("read only"), { op: "start" });
+    const first = await m.manager.start(m.say("read only"), { op: "start", task: "read only" });
     assert.equal(first.metadata.state, "awaiting_answer", first.output);
     assert.equal(m.calls.length, 1);
     assert.match(first.output, /contradicts/);
@@ -196,8 +199,8 @@ try {
   {
     // the door refuses the classification with a 400: reported as a conflict and re-asked, not "assessment unavailable"
     const m = make({ replies: [ok(blockedDoc(needsInputDoc(), QUESTIONS)), { ok: false, degraded: true, code: ERR.INVALID_REQUEST, message: "assessment error (HTTP 400)", diagnostics: {} }] });
-    await m.manager.start(m.say("look into the flaky test"), { op: "start" });
-    const out = await m.manager.start(m.say("research, read-only, heavy"), { op: "start" });
+    await m.manager.start(m.say("look into the flaky test"), { op: "start", task: "look into the flaky test" });
+    const out = await m.manager.start(m.say("research, read-only, heavy"), { op: "start", task: "research, read-only, heavy" });
     assert.equal(out.metadata.state, "awaiting_answer", out.output);
     assert.ok(!/assessment unavailable/.test(out.output));
     assert.match(out.output, /classification is not settled/);
@@ -206,8 +209,8 @@ try {
   {
     // still undecided after the answers: blocked, no endless loop
     const m = make({ replies: [ok(blockedDoc(needsInputDoc(), QUESTIONS)), ok(blockedDoc(needsInputDoc(), QUESTIONS))] });
-    await m.manager.start(m.say("look into the flaky test"), { op: "start" });
-    const out = await m.manager.start(m.say("research, read-only, heavy"), { op: "start" });
+    await m.manager.start(m.say("look into the flaky test"), { op: "start", task: "look into the flaky test" });
+    const out = await m.manager.start(m.say("research, read-only, heavy"), { op: "start", task: "research, read-only, heavy" });
     assert.equal(m.calls.length, 2);
     assert.equal(out.metadata.state, "blocked", out.output);
     assert.match(out.output, /could not be classified even with your answers/);
@@ -216,12 +219,29 @@ try {
   {
     // a dry run asks nothing
     const m = make({ replies: [ok(blockedDoc(needsInputDoc(), QUESTIONS))] });
-    const out = await m.manager.start(m.say("--dry look into the flaky test"), { op: "start" });
+    const out = await m.manager.start(m.say("--dry look into the flaky test"), { op: "start", task: "look into the flaky test" });
     assert.equal(out.metadata.state, "done");
     assert.match(out.output, /dry run: the assessment needs your classification/);
   }
 
   // ---- answers -> classification
+  {
+    const m = make({ replies: [] });
+    const refused = await m.manager.start(m.say("Роби"), { op: "start", task: "Роби" });
+    assert.equal(refused.metadata.code, "INVALID_REQUEST");
+    assert.equal(m.calls.length, 0);
+    assert.equal(m.created.length, 0);
+  }
+  {
+    const m = make({ replies: [] });
+    const brief = "Inspect the parser and explain the failure without changing any files.";
+    const message = `--dry --direct ${brief}`;
+    const report = await m.manager.start(m.say(message), { op: "start", task: message });
+    assert.equal(report.metadata.state, "done", report.output);
+    assert.equal(m.run().task, brief);
+    assert.equal(m.run().mode, "read");
+    assert.equal(m.created.length, 0);
+  }
   {
     const qs = QUESTIONS.map((q) => ({ ...q }));
     const answer = (...labels) => qs.map((q, i) => ({ question: q.question, answer: [labels[i]] }));
@@ -305,7 +325,7 @@ try {
     assert.equal(collectProjectFacts(join(root, "does-not-exist"), { useCache: false }), null, "a missing directory just omits the facts");
     // the manager sends them with the first request
     const m = make({ tree, replies: [ok(decidedDoc({ kind: "research", writes: false }))] });
-    await m.manager.start(m.say("how does it work"), { op: "start" });
+    await m.manager.start(m.say("Go ahead"), { op: "start", task: "how does it work" });
     assert.ok(m.calls[0].context.project?.files_total >= 1, "context.project reaches the assessment request");
     assert.equal(m.calls[0].mode, "model");
   }

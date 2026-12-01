@@ -127,20 +127,33 @@ def path_lock(path, wait=None):
                 handle.close()
 
 
-def try_lock(path):
+def try_lock(path, strict=False, mode=None):
     """Take the exclusive lock of the file `path` itself, without waiting: the open handle - the lock lasts until it
     is closed - or None when another process holds it (or the file cannot be opened). For a whole-run lock a caller
-    holds from the start of a job to its end and answers "somebody else is running" when it is not got."""
+    holds from the start of a job to its end and answers "somebody else is running" when it is not got.
+
+    `strict` is for a caller that may not wait out a broken file: an error of the open (ENOSPC, EACCES, ...) or of the
+    flock that is not contention propagates at once - None answers only a lock another process holds, or a flock a
+    signal interrupted. `mode` is the mode a file that does not exist yet is made with (umask applies, an existing
+    file keeps its mode); without it the file is made by the append open, 0666 & umask, as before. A flock that fails
+    closes its handle before it is answered."""
     try:
-        handle = open(path, "a")
+        # one open, wrapped by Python's own hand. The audit event that guards a creation fires before the opener is
+        # called (a refusal there costs no descriptor) and an open whose wrap fails closes the descriptor itself -
+        # the nested os.fdopen(os.open(...)) leaked it between the two, and it is the door's file it leaked.
+        handle = open(path, "a") if mode is None else open(path, "a+", opener=lambda name, flags: os.open(name, flags, mode))
     except OSError:
+        if strict:
+            raise
         return None
     try:
         if fcntl is not None:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         return handle
-    except OSError:
+    except OSError as exc:
         handle.close()
+        if strict and exc.errno not in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EINTR):
+            raise
         return None
 
 

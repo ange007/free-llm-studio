@@ -539,7 +539,7 @@ def _put_back(cid, row, projects, branch):
     on as before. 2026-11-05: 674352be's heir did not stand on the branch ("not a git repository"), the predecessor stayed paused
     with no tree and held one of pie-js's two places for the whole silent window (6 h) while its task waited. Returns whether it
     was put back; a tree that cannot be re-added leaves it paused (its place then lapses as any silent room's does)."""
-    ok, why = _git.ensure_task_tree(_git.task_home(cid, row), projects, branch)
+    ok, why = _git.ensure_task_tree(_git.task_home(cid, row), projects, branch, task=str(row.get("task") or ""))
     if not ok:
         _common.log("handover:", "%s: its tree did not come back - the room stays paused: %s" % (str(cid)[:8], str(why)[:120]))
         return False
@@ -671,7 +671,7 @@ def maybe_auto_handover(key, cid, chat_id, thread, status=None):
         if at_wall and not row.get(_ladder.STEPS_OUT_SKIPPED):          # an infra end moves no rung: the heir goes on as it always did
             over_calls = "the step limit"          # its lane failed (credited above): the heir starts on the rung the ladder says, as after the calls ceiling
     projects = row.get("projects") or []
-    # The plan the skill asks for is `docs/plans/PLAN-<task>.md`; a room whose objective names no plan still has it.
+    # The plan the skill asks for is `prompts.PLAN_DIR` (`docs/TASKS/plans/PLAN-<task>.md` since the bookkeeping design's C1); a room whose objective names no plan still has it.
     left = _records.open_plan_items(projects, _records.plan_names(row.get("objective"))
                                     or (_records.plan_names(_prompts.plan_path(row.get("task")))
                                         if row.get("task") else []))

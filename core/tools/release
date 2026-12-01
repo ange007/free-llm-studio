@@ -1,0 +1,25 @@
+#!/usr/bin/env -S python3 -I
+# -*- coding: utf-8 -*-
+"""release - the core's own tag-cutting tool (maintainers only: it is not installed on a gateway host).
+
+    tools/release describe [<rev>]                      0.4.0, or 0.4.0+5.g1a2b3c4d when <rev> is past its tag
+    tools/release mark-green                            record that the full suite is green for this tree (what `cut` reads)
+    tools/release cut --candidate [patch|minor|major]   sign a tag on a clean, suite-green tree (--dry-run: every check, no change)
+    tools/release withdraw vX.Y.Z                       a candidate that failed: never offered, its number skipped
+    tools/release publish vX.Y.Z                        offer a verified tag and push it (to RELEASE_UPSTREAM too, when set)
+    tools/release trust add <key.pub> [--to FILE]       add a signing key to the allowed-signers file and print its fingerprint
+
+The logic is in tools/releasecut.py (the refusals of `cut`) and lib/release.py (semver, release.toml, tag checks). This file only reads the
+command line and the machine's facts. Environment: FREE_LLM_RELEASE_KEY (signing key), FREE_LLM_RELEASE_ALLOWED (allowed-signers file),
+FREE_LLM_RELEASE_MIRROR (remote tags go to, default origin), RELEASE_UPSTREAM (a second remote for `publish`).
+"""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+
+import releasecut  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(releasecut.main(sys.argv[1:]))

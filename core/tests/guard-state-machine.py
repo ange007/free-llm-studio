@@ -11,9 +11,11 @@ Four claims:
 """
 import importlib.machinery                              # noqa: E402 - the tool has no .py suffix, so the
 import importlib.util                                  # loader has to be named explicitly
+import atexit
 import io
 import json
 import os
+import shutil
 import sys
 import time
 
@@ -30,6 +32,7 @@ os.environ.setdefault("PROVIDER_REGISTRY", os.path.join(HERE, "..", "litellm", "
 # whole LITELLM_PLAN_LOCK_WAIT (300 s) and the run looked like a hang. A lock of its own, read when gateway_store loads (below).
 import tempfile                                                        # noqa: E402
 _SCRATCH = tempfile.mkdtemp(prefix="guard-state-lock-")
+atexit.register(shutil.rmtree, _SCRATCH, ignore_errors=True)      # every fixture and lock below is deleted from _SCRATCH, pass or fail
 os.environ["LITELLM_PLAN_LOCK"] = os.path.join(_SCRATCH, "plan.lock")
 os.environ["BENCH_BIG_FILE"] = os.path.join(_SCRATCH, "bench-big.json")      # the verdicts the guard files: not /etc/litellm (a root run created it)
 import provider_map                                                    # noqa: E402,F401  (this checkout's, before tool_probe puts a host's installed copy first on the path)
@@ -66,15 +69,19 @@ CONFIG_FIXTURE = yaml.safe_dump({
     ],
 }, sort_keys=False)
 
-io.open("/tmp/guard-policy.yaml", "w", encoding="utf-8").write(POLICY_FIXTURE)
-io.open("/tmp/guard-config.yaml", "w", encoding="utf-8").write(CONFIG_FIXTURE)
-guard.POLICY = "/tmp/guard-policy.yaml"
-guard.CONFIG = "/tmp/guard-config.yaml"
-guard.OUT = "/tmp/guard-state.json"
-guard.LOCK = "/tmp/guard-test.lock"
-for _stale in (guard.OUT, guard.LOCK):          # a state file left by an earlier run would start this one already on limit
-    if os.path.exists(_stale):
-        os.remove(_stale)
+# The four files this suite works on were fixed /tmp paths: every run overwrote the same names, and
+# the backups gateway_store writes beside them (`guard-policy.yaml.bak-*`) and the state lock stayed
+# behind forever - nine leftovers a run left, red 2026-11-29. They are this test's own fixtures, so
+# they live in _SCRATCH, which atexit removes with everything in it. The stale check that used to
+# stand here is gone with them: an mkdtemp is never another run's leftover.
+POLICY = os.path.join(_SCRATCH, "guard-policy.yaml")
+CONFIG = os.path.join(_SCRATCH, "guard-config.yaml")
+OUT = os.path.join(_SCRATCH, "guard-state.json")
+LOCK = os.path.join(_SCRATCH, "guard-test.lock")
+io.open(POLICY, "w", encoding="utf-8").write(POLICY_FIXTURE)
+io.open(CONFIG, "w", encoding="utf-8").write(CONFIG_FIXTURE)
+guard.POLICY, guard.CONFIG = POLICY, CONFIG
+guard.OUT, guard.LOCK = OUT, LOCK
 guard.key = lambda: "sk-test"
 # catalogue_key() opens "/etc/litellm/model-catalog.json" as a literal path (not the CATALOGUE_PATH module
 # constant it sits two lines below in the source - a small inconsistency in the tool itself, left alone

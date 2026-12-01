@@ -18,6 +18,7 @@ import rigcore.common.taskfile as _taskfile
 import rigcore.panel.settings as _settings
 import rigcore.panel.worktrees as _worktrees
 from rigcore import _legacy_panel
+import rigcore.review.carryblock as _carryblock
 
 
 CANVAS_SKILLS_DIR = os.environ.get("CANVAS_SKILLS_DIR", "/root/.openhands-canvas/skills")
@@ -226,4 +227,17 @@ def brief_language():
             + heading + _legacy_panel.NEWLINE)
 
 
-__all__ = ['BRIEF_SKILLS_CHARS', 'BRIEF_SKILLS_MAX', 'CANVAS_SKILLS_DIR', 'CONTAINER_SKILLS_DIR', 'WORKER_BRIEF', 'WORKER_STEPS_DEFAULT', 'WORKER_STEPS_FIRST', 'WORKER_STEPS_LAST', '_brief_list', 'brief_language', 'brief_skills', 'outcome_marks', 'task_front', 'worker_brief', 'worker_profiles']
+def carried_acceptance(source):
+    """The paragraph a dispatched room reads after the findings carried from the earlier attempt `source`: the one concrete
+    blocker that attempt left open, and the command that proves it on this head (`review.carryblock.acceptance_note`).
+
+    studio-room-check-evidence (the room audit of 2026-11-29): an overlay retry was dispatched over broad green checks while
+    the required caller a finding named had never been changed on any head - the retry was told the findings, and nothing of
+    what closing them was measured by. "" when the source record names no blocker, or no check that could prove it: no command
+    is invented where the record names none.
+    """
+    note = _carryblock.acceptance_note(source or {})
+    return "\n\n" + note if note else ""
+
+
+__all__ = ['BRIEF_SKILLS_CHARS', 'BRIEF_SKILLS_MAX', 'CANVAS_SKILLS_DIR', 'CONTAINER_SKILLS_DIR', 'WORKER_BRIEF', 'WORKER_STEPS_DEFAULT', 'WORKER_STEPS_FIRST', 'WORKER_STEPS_LAST', '_brief_list', 'brief_language', 'brief_skills', 'carried_acceptance', 'outcome_marks', 'task_front', 'worker_brief', 'worker_profiles']

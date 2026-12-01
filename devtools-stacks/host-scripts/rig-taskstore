@@ -11,16 +11,38 @@ until then these commands only build, fill and read the store; nothing else in t
   rig-taskstore sync <project>                       bring the on-disk copy (docs/TASKS/) level with the store; names what was restored
   rig-taskstore replay <project> [--incremental]     build the store from the first-parent history of the base branch (step 3)
   rig-taskstore shadow <project>                     dry run of replay in a scratch repository, compared with the base commit by commit
-  rig-taskstore cutover | rollback <project>         not before step 9: refuse
+  rig-taskstore cutover | rollback <project>         step 9: leave the branch and read the store (and back, without losing history)
 
 <project> is a name under the canonical projects root (`components/vue-edit-form-inputs`) or a path. Commit subjects are one short line.
+
+cutover, in this order (design 2026-10-23, step 9):
+  * the rig is quiesced (`rig/rig-layout quiesce --apply`: no room starts or resumes) and the panel's dispatcher runs `dry`
+    (`dispatch.mode` = `dry`, so a pass runs and starts nothing and its `verdicts` map can be compared) - the operator's runbook;
+  * its store equals the base branch's `docs/TASKS` (a last `rig-taskstore replay`);
+  * ONE commit on the base in the canonical tree: `docs/TASKS` and any tracked `docs/plans/PLAN-<task>*` leave the index
+    (`git rm --cached`, the files stay on disk as the copy) and the project's `.gitignore` carries `/docs/TASKS/`;
+  * the project is named in `RIG_TASKS_STORE_PROJECTS` (/etc/rig.conf, the one door of that file) and the copy is synced;
+  * a dispatcher dry pass whose `verdicts` map equals the one from before the window, then `rig/rig-layout unquiesce`.
+
+rollback: the reversal is the project's own door's. The name leaves `RIG_TASKS_STORE_PROJECTS` (and is named in
+`RIG_TASKS_HISTORY_PROJECTS`, so the history keeps being read from the store), or the project's own `.freellm/taskstore`
+(the file a project that STARTED on the store carries) comes out; then ONE base commit re-adds `docs/TASKS` from the
+store tip. No history is lost and nothing reads the base's history.
+
+Exit codes: 0 the door did what was asked, 1 it answered with data (nothing stored, a refused write, a shadow that
+mismatches, a rollback whose commit is in but whose setting did not go), 2 it declines to act on this project and
+nothing was written (a step not ready, a tree that is not clean, a name already in the list).
 """
 import argparse
 import os
+import re
 import sys
 
 if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
+if "/usr/local/lib" not in sys.path:
+    sys.path.append("/usr/local/lib")                             # `rigconf` and `envfile`, the one door of /etc/rig.conf, sit beside the host scripts
+import rigcore.common.taskfile as _taskfile  # noqa: E402
 import rigcore.common.taskstore as _store  # noqa: E402
 
 
@@ -64,6 +86,9 @@ def cmd_put(root, args):
         say("not a folder: %s" % args.dir)
         return 2
     sha, why = _store.put(root, args.dir, args.message)
+    if sha:
+        for rel in _store.sync(root)["written"]:                       # an operator's batch is a door too: the pages read the copy
+            say("written  %s" % rel)
     say("filed in %s" % sha[:12] if sha else ("nothing to file" if not why else "refused: %s" % why))
     return 0 if sha or not why else 1
 
@@ -103,15 +128,277 @@ def cmd_shadow(root, args):
     return 0 if not report["mismatches"] and not report.get("why") else 1
 
 
-def cmd_later(root, args):
-    say("%s is not available before the cut-over step: nothing reads the store yet" % args.cmd)
-    return 2
+def _git(root, *args):
+    """`(exit code, stdout text, stderr text)` of one git call in the project's tree."""
+    code, out, err = _store.git(root, *args)
+    return code, out.decode("utf-8", "replace").strip(), err.strip()
+
+
+def _base_of(root):
+    """The project's base branch by name ("" when it cannot be read), by the one rule (`rigcore.common.basebranch`)."""
+    import rigcore.common.basebranch as _basebranch
+    return _basebranch.working_base(_basebranch.subprocess_runner(root))
+
+
+def _store_task_ids(root, head):
+    """Every task id the store holds at `head` (a top-level, proposed or done task file): the ids whose `docs/plans/PLAN-<id>*`
+    paths a branch may still track, whose plans belong to the store after the cut-over."""
+    ids = set()
+    for rel in _store.paths(root, "docs/TASKS/", head):
+        parts = rel.split("/")
+        if len(parts) in (3, 4) and parts[-1].endswith(".md") and parts[-1] != "map.md":
+            name = parts[-1][:-3]
+            if _taskfile.is_task_id(name):
+                ids.add(name)
+    return sorted(ids)
+
+
+def _behind_the_branch(root, base):
+    """The paths the base branch tracks under `docs/TASKS` whose blob the store does not hold (`[]` when the store is level with the
+    branch): a last incremental replay is owed before a cut-over, and a cut-over built on a store that is behind would lose the branch's
+    newest task writes. Only the base's own paths are asked: the store's `docs/TASKS/plans/` is where the branch's `docs/plans/PLAN-<task>*`
+    files go, and that rename is the cut-over's own doing."""
+    head = _store.tip(root)
+    on_base = _store.paths(root, "docs/TASKS/", base) if base else {}
+    rels = [rel for rel in sorted(on_base) if _taskfile.in_store(rel)]
+    want = _store.blobs_at(root, head, rels) if head else {}
+    return [rel for rel in rels if want.get(rel, "") != on_base[rel]]
+
+
+def _project_name(root):
+    """The name the store-projects setting lists a project by: the project's path under this host's projects root (`<area>/<project>`),
+    else its own path. `taskfile.cut_over` matches either spelling."""
+    import rigcore.common.config as _config
+    here = os.path.normpath(str(root)).replace(os.sep, "/").rstrip("/")
+    for base in (_config.projects_root(), _config.CANON_ROOT):
+        base = str(base or "").rstrip("/")
+        if base and here.startswith(base + "/"):
+            return here[len(base) + 1:]
+    return here
+
+
+def _conf_path():
+    """The rig's own file, by the one door's own name: `RIG_CONF` (a test, a container) else the door's default."""
+    import rigconf
+    return os.environ.get("RIG_CONF") or rigconf.CONF
+
+
+def _names_of(key):
+    """The names the list setting `key` holds today (the environment first, then the rig's own file - the reader's own rule)."""
+    import envfile
+    raw = os.environ.get(key) or (envfile.read(_conf_path()).get(key) or "")
+    return [name for name in re.split(r"[\s,]+", str(raw)) if name]
+
+
+def _listed_in(key, root):
+    here = os.path.normpath(str(root)).replace(os.sep, "/").rstrip("/")
+    return any(name == here or here.endswith("/" + str(name).strip("/")) for name in _names_of(key))
+
+
+def _set_names(key, names):
+    import rigconf
+    why = rigconf.set_values({key: " ".join(names)}, path=_conf_path())
+    if why:
+        raise OSError(why)
+
+
+IGNORE_LINE = "/docs/TASKS/"
+
+
+def _ignore_lines(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read().splitlines()
+    except OSError:
+        return []
+
+
+def cmd_cutover(root, args):
+    """Step 9 for one project: leave the branch and read the store.
+
+    ONE base commit in the canonical tree takes `docs/TASKS` and any tracked `docs/plans/PLAN-<task>*` out of the index (the files stay
+    on disk as the store's copy) and names them in the project's `.gitignore`; then the project is listed in
+    `RIG_TASKS_STORE_PROJECTS` (the one door of /etc/rig.conf) and the copy is synced. Nothing is pushed and no file's text is
+    rewritten: what a reader asked the base a minute ago it now asks the store, which holds the same blobs.
+
+    Refused - and nothing is written - when the store is missing or behind the branch, when the canonical tree is not clean or does not
+    stand on the base branch, or when the project already reads the store. The pause, the rooms' merges and the dispatcher dry pass are
+    the operator's, and this says so. A refusal answers 2 (the door declines to act on this project) and writes nothing."""
+    base = _base_of(root)
+    head = _store.tip(root)
+    if not head:
+        say("refused: there is no task store here (rig-taskstore init, rig-taskstore replay)")
+        return 2
+    if _taskfile.cut_over(root):
+        say("refused: %s already reads its tasks from the store" % _project_name(root))
+        return 2
+    if not base:
+        say("refused: the base branch of %s cannot be read" % root)
+        return 2
+    behind = _behind_the_branch(root, base)
+    if behind:
+        say("refused: the store is behind %s - run rig-taskstore replay first: %s" % (base, ", ".join(behind[:5])))
+        return 2
+    code, out, err = _git(root, "status", "--porcelain", "-uno")
+    if code != 0:
+        say("refused: git status in %s: %s" % (root, err[:160]))
+        return 2
+    if out:
+        say("refused: the canonical tree has uncommitted changes to tracked files - commit or stash first:\n%s" % "\n".join(out.splitlines()[:10]))
+        return 2
+    code, out, _err = _git(root, "symbolic-ref", "--short", "HEAD")
+    if code != 0 or out != base:
+        say("refused: the canonical tree stands on %s, not on the base branch %s" % (out or "?", base))
+        return 2
+
+    rm = ["docs/TASKS"]
+    plans = []
+    for task_id in _store_task_ids(root, head):
+        code, out, _err = _git(root, "ls-files", "--", "docs/plans/PLAN-%s*" % task_id)
+        if code == 0:
+            plans += [line for line in out.splitlines() if line.strip()]
+    ignore_path = os.path.join(root, ".gitignore")
+    lines = [line.strip() for line in _ignore_lines(ignore_path)]
+    ignore_add = []
+    if IGNORE_LINE not in lines:
+        ignore_add.append(IGNORE_LINE)
+    if plans and "docs/plans/PLAN-*" not in lines:
+        ignore_add.append("docs/plans/PLAN-*")          # a plan the branch tracked stays on disk after `rm --cached`: ignoring it keeps the tree clean
+    if ignore_add:
+        import rigcore.common.filestore as _fs          # the one door a file of the rig is written through
+        try:
+            whole = open(ignore_path, "rb").read() if os.path.isfile(ignore_path) else b""
+            if whole and not whole.endswith(b"\n"):
+                whole += b"\n"
+            whole += "".join(line + "\n" for line in ignore_add).encode("utf-8")
+            _fs.atomic_write(ignore_path, whole)
+        except OSError as error:
+            say("refused: .gitignore of %s is not writable (%s)" % (root, error))
+            return 1
+    subject = "tasks leave the branch"
+    argv = [["rm", "-r", "-q", "--cached"] + rm + plans]
+    if ignore_add:
+        argv.append(["add", ".gitignore"])
+    for one in argv:
+        code, out, err = _git(root, *one)
+        if code != 0:
+            say("refused: git %s: %s" % (" ".join(one), (err or out)[:200]))
+            return 1
+    code, out, err = _git(root, "-c", "user.name=%s" % _store.IDENT[0], "-c", "user.email=%s" % _store.IDENT[1],
+                         "commit", "-q", "-m", subject)
+    if code != 0:
+        say("refused: the commit did not go: %s" % (err or out)[:200])
+        return 1
+    base_head = out or _git(root, "rev-parse", "HEAD")[1]
+    name = _project_name(root)
+    try:
+        _set_names(_taskfile.STORE_PROJECTS_KEY, sorted(set(_names_of(_taskfile.STORE_PROJECTS_KEY)) | {name}))
+    except OSError as error:
+        say("refused: /etc/rig.conf was not written (%s) - the branch commit is in; put %s in %s by hand and sync"
+            % (error, name, _taskfile.STORE_PROJECTS_KEY))
+        return 1
+    say("cut over: %s left the branch as %s and %s reads its tasks from %s" % (name, base_head[:12], name, _store.REF))
+    say("%s is listed in %s (/etc/rig.conf); the files stay on disk as the copy" % (name, _taskfile.STORE_PROJECTS_KEY))
+    report = _store.sync(root)
+    for key in ("written", "restored"):
+        for rel in report[key]:
+            say("%-9s %s" % (key, rel))
+    say("now: a dispatcher dry pass (`dispatch.mode` = dry) whose verdicts map equals the one from before the window, then rig/rig-layout unquiesce")
+    return 0
+
+
+def cmd_rollback(root, args):
+    """Take a project out of the store and back onto its base branch, losing no history.
+
+    The reversal is the project's own door's: a project the cutover listed loses its `RIG_TASKS_STORE_PROJECTS` name and is named in
+    `RIG_TASKS_HISTORY_PROJECTS` (the history keeps being read from the store, and `--incremental` replay resumes from the base), while a
+    project that STARTED on the store (its own `.freellm/taskstore`) simply loses that file - it was never in the rig's list. Either way ONE
+    base commit then re-adds `docs/TASKS` from the store tip with its `.gitignore` lines taken out, and the marker's own removal rides in
+    that same commit (no minute in which the tasks are back on the branch and the store is still read). The store ref itself is never
+    removed. A refusal before the base commit answers 2; one after the branch commit is in (the setting door failed) answers 1, because
+    a commit is now in the base that the operator must know about."""
+    if not _store.tip(root):
+        say("refused: there is no task store here")
+        return 2
+    if not _taskfile.cut_over(root):
+        say("refused: %s does not read its tasks from the store" % _project_name(root))
+        return 2
+    base = _base_of(root)
+    if not base:
+        say("refused: the base branch of %s cannot be read" % root)
+        return 2
+    code, out, _err = _git(root, "symbolic-ref", "--short", "HEAD")
+    if code != 0 or out != base:
+        say("refused: the canonical tree stands on %s, not on the base branch %s" % (out or "?", base))
+        return 2
+    code, out, err = _git(root, "status", "--porcelain", "-uno")
+    if code != 0:
+        say("refused: git status in %s: %s" % (root, err[:160]))
+        return 2
+    if out:
+        say("refused: the canonical tree has uncommitted changes to tracked files - commit or stash first:\n%s" % "\n".join(out.splitlines()[:10]))
+        return 2
+    name = _project_name(root)
+    head = _store.tip(root)
+    marked = _taskfile.marked_store(root)        # the project's own declaration (a project that STARTED on the store): its reversal is the file coming out
+    # the store's own copy, written back onto the branch through filestore - the store ref itself is never touched
+    import rigcore.common.filestore as _fs
+    try:
+        for rel in _store.paths(root, "docs/TASKS/", head):
+            text = _store.store_read(root, rel)[1]
+            if not text or not _store.on_disk(rel):
+                continue
+            _fs.atomic_write(os.path.join(root, *rel.split("/")), text.encode("utf-8"))
+    except OSError as error:
+        say("refused: the store's docs/TASKS could not be written into %s (%s)" % (root, error))
+        return 2
+    if marked:                                   # the declaration leaves in the SAME commit as the tasks come back: no minute in which both are true
+        # the marker is in the base's COMMIT - that is what `marked_store` read - so `git rm` is the only way it leaves. It used to fall
+        # back to an `unlink` of the worktree copy: git would still track it, so the commit below would put `docs/TASKS` back while the
+        # store is still read (both doors true at once), and the answer would still say the rollback went through. A refusal is clean.
+        code, out, err = _git(root, "rm", "-q", "--", "/".join(_taskfile.MARKER))
+        if code != 0:
+            say("refused: the project's own %s could not be taken out of git (%s)" % ("/".join(_taskfile.MARKER), (err or out)[:160]))
+            return 2
+    ignore_path = os.path.join(root, ".gitignore")
+    lines = _ignore_lines(ignore_path)
+    keep = [line for line in lines if line.strip() != IGNORE_LINE]
+    if len(keep) != len(lines):
+        try:
+            _fs.atomic_write(ignore_path, "".join(line + "\n" for line in keep).encode("utf-8"))
+        except OSError as error:
+            say("refused: .gitignore of %s is not writable (%s)" % (root, error))
+            return 2
+    code, out, err = _git(root, "add", "-f", "--", "docs/TASKS", ".gitignore")
+    if code != 0:
+        say("refused: git add docs/TASKS: %s" % (err or out)[:200])
+        return 2
+    code, out, err = _git(root, "-c", "user.name=%s" % _store.IDENT[0], "-c", "user.email=%s" % _store.IDENT[1],
+                         "commit", "-q", "-m", "tasks back on the branch")
+    if code != 0:
+        say("refused: the commit did not go: %s" % (err or out)[:200])
+        return 2
+    # the setting after the commit: no window where the branch lacks the files and the store is not read
+    if marked:                                   # a project that STARTED on the store was never listed: its own file was the whole door
+        say("rolled back: %s tracks docs/TASKS on %s again (%s); its own %s is out, and /etc/rig.conf holds no name of it"
+            % (name, base, _git(root, "rev-parse", "HEAD")[1][:12], "/".join(_taskfile.MARKER)))
+        return 0
+    try:
+        _set_names(_taskfile.STORE_PROJECTS_KEY, [item for item in _names_of(_taskfile.STORE_PROJECTS_KEY) if item != name])
+        _set_names(_taskfile.HISTORY_PROJECTS_KEY, sorted(set(_names_of(_taskfile.HISTORY_PROJECTS_KEY)) | {name}))
+    except OSError as error:
+        say("refused: /etc/rig.conf was not written (%s) - the branch commit is in; take %s out of %s by hand"
+            % (error, name, _taskfile.STORE_PROJECTS_KEY))
+        return 1
+    say("rolled back: %s tracks docs/TASKS on %s again (%s); its history is read from %s"
+        % (name, base, _git(root, "rev-parse", "HEAD")[1][:12], _store.REF))
+    return 0
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="rig-taskstore", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for name, fn in (("init", cmd_init), ("status", cmd_status), ("sync", cmd_sync), ("cutover", cmd_later), ("rollback", cmd_later)):
+    for name, fn in (("init", cmd_init), ("status", cmd_status), ("sync", cmd_sync), ("cutover", cmd_cutover), ("rollback", cmd_rollback)):
         sub.add_parser(name).add_argument("project")
         sub.choices[name].set_defaults(fn=fn)
     one = sub.add_parser("log")

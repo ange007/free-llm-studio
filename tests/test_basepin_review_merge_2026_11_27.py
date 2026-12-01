@@ -423,8 +423,8 @@ def _land_squash_stubs(F, monkeypatch, tmp_path):
     monkeypatch.setattr(F, "base_head", lambda root, base: "a" * 40)
     monkeypatch.setattr(F, "generated_paths_for", lambda project: [])
     monkeypatch.setattr(F._squash, "scratch_dir", lambda tag, cid, project: str(tmp_path / "scratch"))
-    monkeypatch.setattr(F._squash, "build_script", lambda *a: "build")
-    monkeypatch.setattr(F._squash, "commit_script", lambda *a: "commit")
+    monkeypatch.setattr(F._squash, "build_script", lambda *a, **k: "build")
+    monkeypatch.setattr(F._squash, "commit_script", lambda *a, **k: "commit")
     monkeypatch.setattr(F._squash, "prune_script", lambda scratch: "prune")
     monkeypatch.setattr(F._squash, "read_build",
                         lambda text: {"added": "0", "conflicts": "", "done": True, "head": "h" * 40, "autogen": ""})
@@ -554,7 +554,7 @@ def _conflict_wired(C, monkeypatch, tmp_path, status=_STATUS):
     monkeypatch.setattr(C._roomtask, "merge_refusal", lambda cid, row, branch: "")
     monkeypatch.setattr(C._records, "project_on_host", lambda project: "canon")
     monkeypatch.setattr(C._squash, "scratch_dir", lambda tag, cid, project: str(tmp_path / "scratch"))
-    monkeypatch.setattr(C._squash, "resolver_patch_script", lambda *a: "build")
+    monkeypatch.setattr(C._squash, "resolver_patch_script", lambda *a, **k: "build")
     calls = []
 
     def oh_post(path, body):

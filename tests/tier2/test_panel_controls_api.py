@@ -14,6 +14,7 @@ import urllib.request
 
 import pytest
 
+import rigconf
 from conftest import add_conversation, get_json
 
 CID = "aaaaaaaa-1111-2222-3333-444444444444"
@@ -72,19 +73,29 @@ def _commits(root):
 
 # ------------------------------------------------------------------ a new project
 
-def test_a_new_project_is_previewed_then_confirmed_and_needs_the_token(review_server_live):
+def test_a_new_project_is_previewed_then_confirmed_and_needs_the_token(review_server_live, monkeypatch):
     base_url, token, rs, tmp_path = review_server_live
     root = tmp_path / "projects"
+    conf = tmp_path / "rig.conf"                       # a new project starts on the task store, and the store-projects setting goes through this one
+    conf.write_text("", encoding="utf-8")
+    monkeypatch.setenv("RIG_CONF", str(conf))
+    monkeypatch.setattr(rigconf, "CONF", str(conf))
+    import rigcore.common.taskfile as _taskfile
+    for key in (_taskfile.STORE_PROJECTS_KEY, _taskfile.HISTORY_PROJECTS_KEY):
+        monkeypatch.delenv(key, raising=False)
     assert _post(base_url, "/api/dash/new-project", {"action": "preview", "name": "shop-api"})[0] == 403 and os.listdir(str(root)) == []
     status, shown = _post(base_url, "/api/dash/new-project", {"action": "preview", "name": "Shop-Api"}, token)
     assert status == 200 and shown["ok"] and shown["plan"]["name"] == "shop-api" and shown["automation"] == "off"
-    assert [f["path"] for f in shown["plan"]["files"]] == ["README.md", ".gitignore", "docs/TASKS/.gitkeep"] and shown["not_done"] == ["hooks", "suite", "stack", "automation"]
+    assert [f["path"] for f in shown["plan"]["files"]] == ["README.md", ".gitignore", ".freellm/taskstore"] and shown["plan"]["store"] is True and shown["not_done"] == ["hooks", "suite", "stack", "automation"]
     assert os.listdir(str(root)) == [], "a preview writes nothing"
     status, body = _post(base_url, "/api/dash/new-project", {"action": "create", "name": "shop-api"}, token)
     assert status == 409 and body["code"] == "stale" and os.listdir(str(root)) == [], "no confirm, no project"
     status, made = _post(base_url, "/api/dash/new-project", {"action": "create", "name": "shop-api", "confirm": shown["plan"]["digest"]}, token)
-    assert status == 200 and made["ok"] and made["path"] == str(root / "shop-api") and made["sentence"]
+    assert status == 200 and made["ok"] and made["path"] == str(root / "shop-api") and made["sentence"] and made["store"] is True
     assert _git(root / "shop-api", "log", "--format=%an|%s").strip() == "owner|project: shop-api" and _git(root / "shop-api", "remote").strip() == ""
+    assert _git(root / "shop-api", "rev-list", "--count", "refs/rig/tasks").strip() == "1", "the store's init is the one commit the create adds"
+    assert ".freellm/taskstore" in _git(root / "shop-api", "ls-files").split() and (root / "shop-api" / ".freellm" / "taskstore").read_text(encoding="utf-8") == "store\n", "the project declares the store itself, in its first commit"
+    assert rigconf.get("RIG_TASKS_STORE_PROJECTS") == "" and conf.read_text(encoding="utf-8") == "", "no name is written in the rig's list and the rig's own file is left alone: the project's own declaration is the door"
     assert "shop-api" in rs.known_projects(), "the rest of the panel sees the new project at once"
     log = _log(tmp_path)
     assert "new-project create shop-api" in log and token not in log

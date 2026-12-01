@@ -236,7 +236,8 @@ def _clear_lane_wait(cid):
 # promises forever - not a longer cooldown, no cooldown at all, because nothing is left to apply the
 # one that already exists.
 #
-# Measured live 2026-09-27: conversation `56a1145e-1e55-4487-b270-396050d79084` - `GET
+# Measured live 2026-09-27: one conversation (its room id is private, so it lives in the rig's own
+# task file rather than here) - `GET
 # /conversations/<cid>` answers 404, no goal record of any kind exists for it (so
 # `sweep_gone_records()` never had anything to retire) - still carried a `lane_wait` row with
 # `since` 2026-09-22 11:54:16 UTC, five days past `LANE_WAIT_MAX` (3600 s). `wait_for_lane()` was

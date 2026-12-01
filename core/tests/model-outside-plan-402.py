@@ -16,7 +16,9 @@ are fixtures; the code under test names none.
   4. the refusal ends with its hold (`plan_limits.unusable`), and a refusal on file is written once
   5. a real call answered with a 402 "API budget exhausted" holds the account at once (`learn_balance`), without a failing provider-state row
 """
+import atexit
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -25,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 sys.path[:0] = [os.path.join(ROOT, "lib"), os.path.join(ROOT, "litellm")]
 SCRATCH = tempfile.mkdtemp(prefix="model-outside-plan-")
+atexit.register(shutil.rmtree, SCRATCH, ignore_errors=True)
 os.environ["PROVIDER_REGISTRY"] = os.path.join(ROOT, "litellm", "providers-registry.json")
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
 os.environ["QUOTA_GATE_DIR"] = SCRATCH

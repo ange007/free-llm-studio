@@ -6,6 +6,8 @@ turns the line into the ServerKit calls that can measure it (`plan_check`); whet
 project is `rigcore.common.measure`. The gate (`rigcore.gate.check`) runs the calls; the splitter and the scout only
 ask whether a model's line could ever be run. Both need the same answer, so it lives at the bottom.
 """
+import contextlib
+import contextvars
 import os
 import re
 import shlex
@@ -28,6 +30,38 @@ _MOBILE_WORDS = re.compile(r"mobile|phone|tablet", re.I)
 # One front-matter field of a task's text, "" when absent: the task-file reader every module shares. A value is never
 # evaluated: `check:` is read as text, run only after `plan_check`.
 field = _taskfile.field
+
+# A cold collection of reads serves every pack read from ONE snapshot of the installed packs. The caller that checks many
+# tasks of one pass (`panel.proposed.read_all`, the Proposals list - the same "make it once and pass it" the tree list
+# already gets, `taskready.project_tree`) opens `packs_snapshot()`; the manifests are then parsed once for the whole
+# collection instead of once per check line. The snapshot is held in a `ContextVar` - reset when the block ends, one value
+# per thread and one per collection - so two collections, or two threads, never share a copy and none goes stale; it is
+# also lazy, made on the first read. Outside any collection a bare `packs is None` reads the live packs, exactly as before.
+_COLLECTION_PACKS = contextvars.ContextVar("checkplan_collection_packs", default=None)
+
+
+@contextlib.contextmanager
+def packs_snapshot():
+    """[blocks] Serve every pack read of this collection from one `packspec.installed()` copy - made lazily on the first read,
+    dropped when the block ends. Read-only: the callers treat the packs as data."""
+    box = [False, None]                                    # [made, {name: pack}]
+    token = _COLLECTION_PACKS.set(box)
+    try:
+        yield
+    finally:
+        _COLLECTION_PACKS.reset(token)
+
+
+def _collection_packs():
+    """The frozen packs of the open collection (made once), or the live packs when no collection is open. The `made` flag is set
+    only once the copy is held, so a read that fails leaves the box open to be made again rather than a made-but-empty one."""
+    box = _COLLECTION_PACKS.get()
+    if box is None:
+        return _packspec.installed()
+    if not box[0]:
+        box[1] = _packspec.installed()
+        box[0] = True
+    return box[1]
 
 
 def file_list(raw):
@@ -84,7 +118,7 @@ def is_e2e_step(step):
 def suite_names(packs=None):
     """Every suite name a room can run through `run_suite`: the built-in runners' (packspec.BUILTIN_SUITES, without the slot-only ones:
     e2e-mobile) and every installed declarative pack's. `proj-test <project> <suite>` names one of them."""
-    packs = _packspec.installed() if packs is None else packs
+    packs = _collection_packs() if packs is None else packs
     names = {s for table in _packspec.BUILTIN_SUITES.values() for s, spec in table.items() if spec["verb"]}
     return names | {s for p in packs.values() if not p.get("broken") and not p["runner"] for s in p["suite"]}
 
@@ -110,7 +144,7 @@ def _whole_suite_steps(tokens):
 def pack_forms(packs=None):
     """[(form tokens, pack, suite, arg spec or None)] of the declarative toolchain packs' `check` forms (`flutter test` -> flutter344
     unit with its `spec` argument), longest form first. The pack manifests are the owner (rigcore.common.packspec)."""
-    packs = _packspec.installed() if packs is None else packs
+    packs = _collection_packs() if packs is None else packs
     out = []
     for name, pack in sorted(packs.items()):
         if pack.get("broken") or pack["runner"]:
@@ -141,7 +175,7 @@ def _pack_steps(tokens, packs=None):
     """A check written in a pack's own words (`flutter test test/a_test.dart`, `flutter analyze`) -> its `run_suite` step, or None
     when no pack's form starts the line; (None, why) when one does but its argument is not the suite's. `proj-test <p> <pack>:<suite>`
     names a pack's suite outright."""
-    packs = _packspec.installed() if packs is None else packs
+    packs = _collection_packs() if packs is None else packs
     tokens = pytest_tokens(tokens)
     if len(tokens) == 3 and tokens[0] == "proj-test" and re.match(r"^[a-z][a-z0-9]{1,15}:[a-z0-9-]+$", tokens[2]) and _APP.match(tokens[1]):
         pack, suite = tokens[2].split(":")

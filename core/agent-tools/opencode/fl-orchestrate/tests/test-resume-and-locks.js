@@ -4,6 +4,7 @@
 // a crashed process). Real RunStore on disk, real git trees; each group has its own tree, so its own state folder.
 // ONLY=locks runs just the stale-lock group; SOFT=1 prints failing checks instead of stopping at the first.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, utimesSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,6 +53,13 @@ function say(sessionID, text) {
   const n = ++mid;
   msgs.set(`a${n}`, { info: { parentID: `u${n}` } });
   msgs.set(`u${n}`, { parts: [{ type: "text", text }] });
+  return { sessionID, messageID: `a${n}`, agent: "fl-coordinator" };
+}
+// A plain (envelope-less) message typed by the fl-coordinator user: parsed as a run only when the message names the agent.
+function sayPlain(sessionID, text) {
+  const n = ++mid;
+  msgs.set(`a${n}`, { info: { parentID: `u${n}` } });
+  msgs.set(`u${n}`, { info: { agent: "fl-coordinator" }, parts: [{ type: "text", text }] });
   return { sessionID, messageID: `a${n}`, agent: "fl-coordinator" };
 }
 const runText = (write = true) => `[FL-ORCHESTRATE v1\nop=run\nargs=${write ? "--write " : ""}change the file\n]`;
@@ -601,6 +609,74 @@ try {
       }
       const stale = await resume(S.manager, "f9");
       ok(stale.metadata.code === "NO_RESUMABLE_RUN", "another chat with nothing of its own gets the 'nothing to resume' answer");
+    }
+
+    // ---- @spec: the verified specification travels in the handoff; the fingerprint is re-checked on resume ----------------
+    {
+      const specText = "Keep the flag named --strict-mode in every output.\nThe loader must fail closed on an unknown shape.\n";
+      const tree = mkTree();
+      writeFileSync(join(tree, "spec.md"), specText);
+      const prompts = [];
+      const h = make({ tree, write: true, hold: (input) => { prompts.push(input.parts[0].text); } });
+      const out = await h.manager.start(say("chat-spec", "[FL-ORCHESTRATE v1\nop=run\nargs=--write change the file\n@spec spec.md\n]"), { op: "start" });
+      const rec = recordOf(h, out.metadata.runId);
+      const sha = createHash("sha256").update(specText, "utf8").digest("hex");
+      ok(rec.state === "done", "@spec: the run with the verified specification completes");
+      ok(rec.briefFile?.path === "spec.md" && rec.briefFile?.sha256 === sha, "@spec: the run record carries the file path and its SHA-256");
+      ok(rec.task === "change the file\n@spec spec.md", "@spec: the task keeps the short brief and the @spec line");
+      ok(prompts.length === 3 && prompts.every((p) => p.includes(specText) && p.includes("Required task specification (spec.md, SHA-256")), "@spec: every child prompt (executor, tester, reviewer) carries the full specification text");
+      const specStart = async (chat, args) => (await h.manager.start(say(chat, `[FL-ORCHESTRATE v1\nop=run\nargs=${args}\n]`), { op: "start" })).output;
+      ok(/Put one @spec path on the last line/.test(await specStart("sr1", "--write fix\n@spec spec.md\ntail line")), "refused: an @spec line that is not the last line");
+      ok(/Put one @spec path on the last line/.test(await specStart("sr2", "--write fix\n@spec a.md\n@spec b.md")), "refused: two @spec lines");
+      ok(/Put one @spec path on the last line/.test(await specStart("sr3", "@spec spec.md")), "refused: an @spec without a brief above it");
+      ok(/Cannot read @spec: the file is missing/.test(await specStart("sr4", "--write fix\n@spec missing.md")), "refused: a specification file that does not exist");
+      ok(/Cannot read @spec: Use a workspace-relative/.test(await specStart("sr5", "--write fix\n@spec ../spec.md")), "refused: a specification path outside the workspace");
+      writeFileSync(join(tree, "big.md"), "x".repeat(17 * 1024));
+      ok(/Cannot read @spec: The @spec file exceeds 16 KiB/.test(await specStart("sr6", "--write fix\n@spec big.md")), "refused: a specification file over 16 KiB");
+      ok(h.created.length === 3 && records(h).length === 1, "@spec: the refusals dispatched nothing and stored no run");
+      // A plain brief is long enough to be a task, not a bare confirmation (BARE_TASK_MAX_CHARS).
+      const plainBrief = "change the file to enforce the strict mode flag everywhere";
+      const plainOut = await h.manager.start(sayPlain("chat-spec-plain", `--write ${plainBrief}\n@spec spec.md`), { op: "start" });
+      const plainRec = recordOf(h, plainOut.metadata.runId);
+      ok(plainRec.state === "done" && plainRec.briefFile?.path === "spec.md" && plainRec.briefFile?.sha256 === sha
+        && plainRec.task === `${plainBrief}\n@spec spec.md`
+        && prompts.length === 6 && prompts.slice(3).every((p) => p.includes(specText)), "@spec: a plain message with the @spec last line attaches the verified specification too");
+
+      // resume re-checks the fingerprint: an unchanged file resumes, a changed one is refused without replay
+      const tree2 = mkTree();
+      writeFileSync(join(tree2, ".gitignore"), "spec.md\n"); // a spec edit is not a tree change: the auto-resume tree gate must not hide the fingerprint refusal
+      writeFileSync(join(tree2, "spec.md"), "version one of the requirement");
+      const foreign = make({ tree: tree2 });
+      let lock;
+      const takeLock = () => { lock = foreign.store.acquire("mutation", foreign.workspace, "foreign-writer"); };
+      const dropLock = () => { foreign.store.release(lock); };
+      const B = make({ tree: tree2, write: true, limits: BUSY });
+      const specRun = (chat) => B.manager.start(say(chat, "[FL-ORCHESTRATE v1\nop=run\nargs=--write change the file\n@spec spec.md\n]"), { op: "start" });
+      takeLock();
+      const b = await specRun("bs");
+      dropLock();
+      ok(b.metadata.state === "blocked" && recordOf(B, b.metadata.runId).workspaceBusy === true, "@spec: the write run waits for the foreign lock with the specification in its brief");
+      const S = make({ tree: tree2, write: true, hold: (input) => { prompts.push(input.parts[0].text); } });
+      align(B, b.metadata.runId, S);
+      const clean = await S.manager.recover(b.metadata.runId, undefined, false, null, null, null);
+      ok(clean?.ok === true && recordOf(S, b.metadata.runId).state === "done", "@spec: with the file unchanged, the lock-waiting run recovers and completes");
+      ok(prompts.length === 9 && prompts.slice(6).every((p) => p.includes("version one of the requirement")), "@spec: the recovered run's child prompts carry the specification text");
+      takeLock();
+      const b2 = await specRun("bs2");
+      dropLock();
+      align(B, b2.metadata.runId, S);
+      writeFileSync(join(tree2, "spec.md"), "version two of the requirement");
+      const refused = await S.manager.recover(b2.metadata.runId, undefined, false, null, null, null);
+      ok(refused?.ok === false && refused.code === "SPEC_CHANGED" && /@spec/.test(refused.error), "@spec: a file changed after the run was planned refuses the recovery instead of replaying the saved plan");
+      ok(recordOf(S, b2.metadata.runId).state === "blocked" && recordOf(S, b2.metadata.runId).workspaceBusy === true && prompts.length === 9, "@spec: nothing was dispatched and the run keeps its blocked state (a stale 'queued' copy from a concurrent load does not mask it)");
+      ok(recordOf(S, b2.metadata.runId).diagnostics.some((d) => /@spec file no longer matches the run's fingerprint/.test(d))
+        && S.manager.problems.list({ limit: 100 }).some((e) => e.code === "RECOVER_FAILED" && /@spec/.test(e.message)), "@spec: the refusal is kept on the run's diagnostics and in the problems journal");
+      const report = await resume(S.manager, "bs2", b2.metadata.runId);
+      ok(report.metadata?.runId === b2.metadata.runId && report.metadata.state === "blocked" && /@spec file no longer matches/.test(report.output), "@spec: the user's /fl-resume reads the refusal as the run's report");
+      const auto = await S.manager._autoResumeLockWaiters("test");
+      const rec2 = recordOf(S, b2.metadata.runId);
+      ok(auto?.code === "SPEC_CHANGED" && rec2.workspaceBusy === false && rec2.autoResume?.tries === 1 && rec2.state === "blocked"
+        && !rec2.diagnostics.some((d) => /^auto-resumed/.test(d)), "@spec: the auto-resume refuses a changed file permanently: one try, the lock-wait flag cleared, no retry");
     }
 
   }

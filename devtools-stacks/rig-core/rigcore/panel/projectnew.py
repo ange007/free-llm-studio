@@ -162,12 +162,12 @@ def new_project(data, secure=False, host=None):
     if action.startswith("copy"):
         return _copy(action, root, known, name, data, host)
     branch = (data or {}).get("branch")
-    shown = _newproject.plan(root, name, known, branch)
+    shown = _newproject.plan(root, name, known, branch, store=True)
     if shown["refused"]:
         return _refused(shown["refused"], name)
     if action == "preview":
         return {"ok": True, "plan": shown, "not_done": list(NOT_DONE), "automation": "off"}, 200
-    made, why = _newproject.create(root, name, (data or {}).get("confirm"), known, branch)
+    made, why = _newproject.create(root, name, (data or {}).get("confirm"), known, branch, store=True)
     if not made:
         return _refused(why, name)
     _legacy_panel._CACHE.pop("dash_tasks", None)

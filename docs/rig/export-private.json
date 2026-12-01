@@ -1,0 +1,23 @@
+{
+  "_what": "This installation's own projects, and the neutral example each one becomes in the export. Read by rig/export-privacy.py (and by nothing in the public half).",
+  "_why_private": "docs/rig/ is the private side of the export seam: the build reads docs/rig/manifest.json from here and never copies it, and only docs/PRESENTATION.md travels in the export. So the public half carries the *patterns* and never this installation's words. rig/export-privacy.py holds no project name at all.",
+  "_why_here_and_not_rig": "The owner-names ratchet (tests/test_no_owner_project_names_in_rig_code_2026_11_20.py) fails when rig code names a project of the owner, and its own rule is that such a fact is read from data rather than written into code. A deny list is data, so it lives here, beside the manifest, and not in rig/.",
+  "_policy": "Owner, 2026-11-30: a project of the owner's is not named in a published example either. The measurement that chose the mechanism: the 2026-11-30 export carried these names 707 times across 200 files, 640 of them inside a comment, a docstring or a markdown code block - prose about a measurement, not anything the rig runs. Those become a stable neutral example. The rest sit in a functional position (a project map, a sandbox volume, a default list) and are deliberately NOT rewritten: renaming them produces a file that reads as working and is not, and a reader's own projects are a setting rather than a literal.",
+  "_absent_on_purpose": "free-llm, free-llm-studio and free-llm-rig are the published repositories; a public reference to a public repository is a public reference. libs/ and components/ are the monorepo conventions this rig happens to use and are not its own; the scanner treats them as the general values they are. dockge is a third-party application and shadow-git is this rig's own snapshot store: neither is a project of the owner's, so neither is listed here. vuexy, vue-image-crop, JQueryFormStyler-Modern, JQueryLogViewer and jQuery.myData are third-party open-source projects the rig's lint fixtures are tuned against: a public reference to public software stays a public reference (full-tree scan of the built export, 2026-12-01).",
+  "_changed_2026_12_01": "A full-tree scan of the built export (every project-tree directory name, grepped against the 787-file tree) found vue-edit-form-inputs - the 2026-11-30 list had missed it - in the mirror map and three host scripts. Added with its neutral alias. The same scan confirmed every other tree name that survives in the export is a public or a general value, and the generic one-word names (shop, wp, fb, od) are deliberately NOT listed: listing them would rewrite ordinary words.",
+  "_for_a_reader": "A rig that is not this one fills its own list. An empty list is a rig that has none, and the scanner then has nothing to look for - it says so rather than pretending the question was asked.",
+  "names": [
+    {"name": "kontrl", "neutral": "example-app"},
+    {"name": "vicus", "neutral": "example-site"},
+    {"name": "pie-js", "neutral": "example-monorepo"},
+    {"name": "vue-block-builder", "neutral": "example-ui"},
+    {"name": "kontrl-mobile", "neutral": "example-mobile-app"},
+    {"name": "poster-gen", "neutral": "example-poster-tool"},
+    {"name": "php-foundation", "neutral": "example-php-lib"},
+    {"name": "@foundation", "neutral": "@example"},
+    {"name": "auctia", "neutral": "example-auction"},
+    {"name": "piaro-online", "neutral": "example-online-shop"},
+    {"name": "plugin-draw", "neutral": "example-plugin"},
+    {"name": "vue-edit-form-inputs", "neutral": "example-form-inputs"}
+  ]
+}

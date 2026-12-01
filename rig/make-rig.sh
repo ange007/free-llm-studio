@@ -16,7 +16,10 @@
 #   docs/rig/manifest.json  the result, which this reads
 #
 # It refuses to finish if `rig/publish-audit.py` still blocks the built tree. That refusal is the point: a
-# build that "mostly" redacted is worse than no build, because it looks finished.
+# build that "mostly" redacted is worse than no build, because it looks finished. The same gate refuses a
+# survivor of the other kind: this installation's own project names are data in
+# `docs/rig/export-private.json` (the private side of the seam, read at build time and never copied), and
+# `rig/export-privacy.py` neutralises them, then fails the build if one is left in the tree.
 #
 #   ./rig/make-rig.sh                  build into ../free-llm-rig and report
 #   ./rig/make-rig.sh --out DIR        somewhere else
@@ -46,6 +49,12 @@ done
 
 MANIFEST="$SRC/docs/rig/manifest.json"
 [ -f "$MANIFEST" ] || { echo "no manifest — run: python3 rig/rig-manifest.py"; exit 1; }
+
+# The private half of the export seam: this installation's own project names, and the neutral example
+# each one becomes in the export. Read here, never copied into the built tree (step 1 skips the whole
+# directory), and a build that cannot read it is a build that checks for nothing - so it refuses.
+INVENTORY="$SRC/docs/rig/export-private.json"
+[ -f "$INVENTORY" ] || { echo "no export inventory — docs/rig/export-private.json (this installation's own project names); a build that checks for nothing publishes everything"; exit 1; }
 
 # ---- 0. is this destination safe to destroy?
 #
@@ -105,13 +114,25 @@ manifest = json.load(open(manifest_path, encoding="utf-8"))
 # matters: it is the bridge's learned chats and room ids, 151 uuids of conversations that happened here.
 SKIP_NAMES = ("*.bak-*", "*.pyc", "__pycache__", ".env", "state.json", "ROLLBACK-*.md",
               ".rclone*", ".debris", "inventory-*.json")
-SKIP_DIRS = ("data",)
+# `data` is the export's own. The rest are the same directories the rewrite and the check skip
+# (rig/export-privacy.py's SKIP_DIRS): a build directory the copy brings in and both tools skip is a
+# room neither one reads, so the copy must never bring it in - and the check refuses the tree anyway
+# if one arrives with a file in it, whatever list drift let it through.
+SKIP_DIRS = ("data", ".git", "node_modules", "__pycache__", ".venv", "dist", "build", ".pytest_cache")
+# The private side of the seam, never copied whatever a manifest row later names. The export reads
+# `docs/rig/manifest.json` from here, and beside it sits `docs/rig/export-private.json` - this
+# installation's own project names. An include row that one day grows a `docs` entry must not carry
+# them out with it, so the directory is skipped by rule rather than by anybody remembering.
+SKIP_RELDIRS = ("docs/rig",)
 
 skipped_paths = {entry["path"] for entry in manifest.get("exclude_paths") or []}
 
 
 def keep(path: pathlib.Path) -> bool:
-    if str(path.relative_to(src)).replace("\\", "/") in skipped_paths:
+    rel = str(path.relative_to(src)).replace("\\", "/")
+    if rel in skipped_paths:
+        return False
+    if rel in SKIP_RELDIRS or any(rel.startswith(folder + "/") for folder in SKIP_RELDIRS):
         return False
     if any(part in SKIP_DIRS for part in path.relative_to(src).parts[:-1]):
         return False
@@ -233,8 +254,10 @@ RULES = [
     (re.compile(r'\bpct (exec|push|pull|start|stop|status) (\d{3})\b'), r'pct \1 <id>'),
 ]
 
+# `.cjs` and `.mjs` sit beside `.js` by rule: the 2026-12-01 build measured two JavaScript module
+# extensions the list had once missed, and a name in a comment of either would have travelled.
 TEXT = {'.md', '.sh', '.py', '.yaml', '.yml', '.json', '.conf', '.example', '.tmpl', '.txt', '.html',
-        '.css', '.js', '.ps1', '.psm1', '.cmd', '.bat',
+        '.css', '.js', '.cjs', '.mjs', '.ps1', '.psm1', '.cmd', '.bat',
         '.service', '.timer', '.path', '.socket', '.ini', '.cfg', '.toml', '.env', ''}
 
 touched = 0
@@ -254,6 +277,16 @@ for path in root.rglob('*'):
 print("   files anonymised: %d" % touched)
 PY
 
+# ---- 3b. this installation's own project names become a neutral example
+#
+# The owner's decision of 2026-11-30: a project of the owner's is not named in a published example
+# either - not in a comment, not in a docstring, not in a markdown code block. The 2026-11-20 ratchet
+# had been *counting* those words without blocking, and a count nobody reads is not a gate. So the
+# words are neutralised: a deterministic, longest-first, exact-string mapping read from the private
+# inventory, applied to the same text files the rules above read, and what this cannot rewrite is
+# refused by step 4 rather than published.
+python3 "$SRC/rig/export-privacy.py" scrub "$OUT" --inventory "$INVENTORY"
+
 # ---- 4. refuse to call it finished if something survived
 echo
 echo "-- pre-publication check --"
@@ -271,16 +304,22 @@ found=$(find "$OUT" -name "keys.md" -o -name ".env" -o -name "state.json" 2>/dev
 # Empty is never correct: every path in the manifest is a tool, a unit or a document. A sync truncated
 # `model-bootstrap` to zero bytes, the build shipped it and still said "ready", and the failure only
 # appeared on a clean host in the one install step that runs it.
-found=$(find "$OUT" -type f -size 0 -not -name '.gitignore' 2>/dev/null | head -5)
+# Empty is never correct, with one named exception: a toolchain *fixture*'s own package marker is a
+# zero-byte `__init__.py` on purpose - the package under test does not have to import itself - and the six
+# such files the 2026-11-30 build shipped (`toolchains/*/fixture[-red]/tests/__init__.py`) refused over what
+# was a false alarm. Anything else that is zero bytes is a truncated source, and still refused.
+FIXTURE_PACKAGE_MARKER='toolchains/python[0-9]+/fixture(-red)?/tests/__init__\.py$'
+found=$(find "$OUT" -type f -size 0 -not -name '.gitignore' 2>/dev/null \
+        | grep -vE "$FIXTURE_PACKAGE_MARKER" | head -5)
 [ -n "$found" ] && { echo "$found" | sed 's/^/   EMPTY FILE (truncated source): /'; leak=1; }
 
-# Not a refusal. `make-core.sh` blocks on these because the core must be generic; this half is full of
-# measured stories and `make-public.sh` recorded the owner's position that an example with a real name is
-# more honest than foo/bar. Renaming them mechanically would be worse than either: `sk-worktree` loops over
-# `for app in kontrl vicus`, and a published script looping over `app-one app-two` is silently wrong. So it
-# is counted, loudly, and the owner decides — it is a disclosure question, not a security one.
-names=$(grep -rlE '\b(kontrl|vicus)\b' "$OUT" 2>/dev/null | wc -l)
-[ "$names" -gt 0 ] && printf '   NOTE: this installation'"'"'s two application names appear in %s files (not blocking — see rig/rig-manifest.py)\n' "$names"
+# A private name that survived the anonymiser blocks the build, and the aggregate is the whole message:
+# the 2026-11-20 ratchet counted this installation's own project names without refusing, the owner made
+# that count a refusal on 2026-11-30, and a private word written into a log line is the same leak on a
+# different wall. The generic monorepo directory names this tree happens to use are deliberately not on
+# this list - they are conventions, not this rig's own projects; the inventory's note says which values
+# the scanner treats as general.
+python3 "$SRC/rig/export-privacy.py" check "$OUT" --inventory "$INVENTORY" || leak=1
 
 echo
 echo "-- rig/publish-audit.py, against the built tree --"

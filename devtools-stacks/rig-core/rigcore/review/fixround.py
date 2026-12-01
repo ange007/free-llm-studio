@@ -9,6 +9,7 @@ import time
 
 from rigcore import admission as _admission
 from rigcore import common as _common
+import rigcore.review.carryblock as _carryblock
 import rigcore.common.config as _config
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.hooks as _hooks
@@ -104,7 +105,7 @@ def findings_task(cid, levels=None):
     if not items:
         return None
     projects = row.get("projects") or []
-    plan = "docs/plans/PLAN-review-%s.md" % cid[:8]
+    plan = _prompts.plan_path("review-%s" % cid[:8])      # `prompts.PLAN_DIR`: the plan path moved with the plan dir (design C1)
     lines = [
         "TASK: close the review findings of branch `%s`." % (row.get("branch") or "-"),
         "1. Put them in the plan `%s`, one line each:" % plan,
@@ -170,7 +171,14 @@ def review_fix_note(row, extra_text=None, conflict=""):
     if failing:
         note += (_common.NL + "```" + _common.NL
                  + _common.NL.join(str(row.get("validate_excerpt")).splitlines()[:20]) + _common.NL + "```")
-    return note + patches_block(found, row.get("review_last_head") or row.get("review_head"))
+    note += patches_block(found, row.get("review_last_head") or row.get("review_head"))
+    # studio-room-check-evidence (2026-11-29): the last concrete unresolved blocker of this task goes with the findings, and the one
+    # command that proves it on this head. Without it a round answered the reviewer's list and a retry still reached a review over
+    # a blocker nobody measured (`review.carryblock`).
+    carried = _carryblock.acceptance_note(row)
+    if carried:
+        note += _common.NL + _common.NL + carried
+    return note
 
 
 PATCHES_CHARS = 3500                # the note goes through a 6000-character mailbox (`room.deliver_review`): the patches get this much of it

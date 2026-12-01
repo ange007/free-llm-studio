@@ -280,7 +280,7 @@ TARGET_LISTS = {
             shadow-restore shadow-snap shadow-status shared-checkout-write-watch shared-map-gen site-watch
             sk-worktree-rooms sk-worktree-rooms.service sk-worktree-rooms.timer stack-update.sh stacks-backup
             state-backup rig-state rig-state-check task-forge rig-taskstore canvas-bash-events-prune canvas-bash-events-prune.service canvas-bash-events-prune.timer
-            rig-load-governor""",
+            rig-load-governor rig-ops-mcp""",
         "104": """envfile.py rig-failed-units rig-backup rig-backup-verify.service rig-backup-verify.timer rig-backup.service
             rig-backup.timer rig-inventory-local rig-stale-holds rigconf.py""",
         "105": """envfile.py mega-revert-watch rig-failed-units rig-backup rig-backup-offsite-watch.service rig-backup-offsite-watch.timer
@@ -305,7 +305,8 @@ TARGET_LISTS = {
             shadow-snap.service shadow-snap.timer shared-checkout-write-watch.service
             shared-checkout-write-watch.timer shared-map.service shared-map.timer site-watch.service site-watch.timer
             rig-state.service stack-update.service stack-update.timer stacks-backup.service stacks-backup.timer state-backup.service
-            state-backup.timer rig-failed-units.service rig-failed-units.timer demo-idle.service demo-idle.timer""",
+            state-backup.timer rig-failed-units.service rig-failed-units.timer demo-idle.service demo-idle.timer
+            rig-ops-mcp.service""",
         "104": """rig-failed-units.service rig-failed-units.timer litellm-engine-watch.service litellm-unpin.service litellm.service
             model-autoroute-apply.service model-autoroute-apply.timer model-autoroute-check.service
             model-autoroute-check.timer model-autoroute-refresh.service model-autoroute-refresh.timer
@@ -349,7 +350,7 @@ TARGET_LISTS = {
             proj-test project-dir-perms-guard project-dir-perms-guard.service project-dir-perms-guard.timer
             mirror-sync mirror-sync.conf mirror-sync.service mirror-sync.timer rig-projects
             projlib.py projaccess.py projbackup.py rig-projects-backup.service rig-projects-backup.timer
-            projstore.py projjobs.py projwebdav.py rig-projsync.service rig-projsync.timer
+            projstore.py projjobs.py projwebdav.py projguard.py projautopause.py rig-projsync.service rig-projsync.timer
             projbranch.py rig-branchobs.service rig-branchobs.timer
             nodedeps.py projects-root-watch projects-root-watch.service projects-root-watch.timer rig-apphost-gc
             rig-apphost-gc.service rig-apphost-gc.timer shared-perms-guard
@@ -526,10 +527,15 @@ CORE_NOT_SHIPPED = {
     "systemd/ollama-watchdog.timer": "lives on local-model CT 110, outside rig-ship",
     "litellm/model-audit": "the core's stand-in for oh-model-audit, which is what this rig runs (a fresh core install only)",
     "lib/pins.py": "read by the core's install.sh at install time only; on this rig rig-update reads the pins (pins/core.toml)",
+    "lib/release.py": "the core's release library, read by its own tools/release (and a later self-update); nothing on a rig host imports it yet",
 }
 # Whole core folders this rig never installs on a host, each with the reason (prefix -> why).
 CORE_NOT_SHIPPED_DIRS = {
     "agent-tools/": "a client-side agent plugin (OpenCode fl-orchestrate), set up on the machine that runs the agent, never on a rig host",
+    "tools/": "the core maintainers' release tool (tools/release), run from a checkout of the core, never on a rig host",
+    # the core's local-probes/ (pin 2972ae94): print-only probes for the gateway host, run by hand from a checkout of the core
+    # (core/local-probes/README.md), never installed - not tests, CI does not run them, a live gateway and TA_TEST_DIR are needed
+    "local-probes/": "the core's local-probes, print-only probes for the gateway host run by hand from a core checkout, never on a rig host",
 }
 CORE_PIN_FILE = "core.pin"                                # at the repo root; its `tree` line is the git tree hash of core/
 CORE_PIN_LIVE = "/etc/litellm/CORE_PIN"                   # on 104: the deployed core commit, one line

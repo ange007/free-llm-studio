@@ -18,18 +18,144 @@
 # mirror does not carry, create DNS or traefik routes, or clone the projects that live under /workspace.
 set -u
 
+# Where this host keeps what it installed. A live host needs no setting: these are its three paths, read
+# once here and spelled nowhere else below. A host that installs into another root - a rebuild drill from
+# an empty system, a test of a clean install - names its own three and nothing else about the run changes.
+# They are settings rather than edits because a second destination is a deployment's fact, not this rig's.
+RIG_LIB="${RIG_LIB:-/usr/local/lib}"
+RIG_BIN="${RIG_BIN:-/usr/local/bin}"
+FREE_LLM_LIB="${FREE_LLM_LIB:-$RIG_LIB/free-llm}"    # the core's own name for its library directory
+RIG_CONF="${RIG_CONF:-/etc/rig.conf}"               # the same name `rigconf.py` reads, so both agree
+
+APPLY=0
+FORCE=0
+TIMERS=0     # --timers: also start the timers the live host runs and this installer never has (see 5a)
+for a in "$@"; do
+  case "$a" in
+    --apply) APPLY=1 ;;
+    --force) FORCE=1 ;;
+    --timers) TIMERS=1 ;;
+    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "unknown argument: $a"; exit 2 ;;
+  esac
+done
+[ "$APPLY" = 1 ] || echo "== DRY RUN (changing nothing; --apply to do it)"
+
 _rig_env_root="${PROJECTS_ROOT:-}"      # exported value wins; the file is the rig's answer
-[ -r /etc/rig.conf ] && . /etc/rig.conf
-PROJECTS_ROOT="${_rig_env_root:-${PROJECTS_ROOT:-$(python3 /usr/local/lib/rigconf.py root)}}"
+[ -r "$RIG_CONF" ] && . "$RIG_CONF"
+# Resolve the mirror BEFORE asking the parser anything. The parser (`rigconf.py`) needs `envfile.py` beside
+# it, and `envfile.py` needs `filestore.py` beside it or in the Core library directory; reading the config
+# through an installed copy whose helper was missing was the 2026-11-30 P1: the run died here, got an empty
+# PROJECTS_ROOT, and then reported a mirror that was never even mounted. `bootstrap.sh` lays the whole chain
+# in $RIG_LIB before this runs; a checkout that has not been bootstrapped still gets a prepared chain,
+# never a mock and never a PYTHONPATH pointing at one directory in the tree.
+MIRROR="${MIRROR:-}"
+CORE_DIR="${CORE_DIR:-}"
+_self="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
+_self_mirror=""
+case "$_self" in */host-scripts) _self_mirror="$(cd "$_self/.." && pwd)" ;; esac
+if [ -z "$MIRROR" ]; then
+  _pr="${_rig_env_root:-${PROJECTS_ROOT:-}}"
+  if [ -n "$_pr" ]; then
+    MIRROR="${_pr}/${KIT_DIR:-free-llm-studio}/devtools-stacks"
+  else
+    MIRROR="$_self_mirror"
+  fi
+fi
+[ -z "$CORE_DIR" ] && [ -n "$MIRROR" ] && CORE_DIR="$(dirname "$MIRROR")/core"
+
+# Choose the real parser and its helper chain. Preference is the installed chain when it is byte-for-byte the
+# one this run would install (bootstrap or step 2 laid it), then the checkout being installed from, then this
+# checkout if the run started from it (its PROJECTS_ROOT may point at a scratch mirror, which is a later step's
+# business - the parser is needed to read the config). `filestore.py` is honoured from the Core library
+# directory too, which is where this script installs it for the gateway tools.
+_core_lib=""
+if [ -n "$MIRROR" ]; then
+  _core_lib="$(dirname "$MIRROR")/core/lib"
+fi
+_mirror_rigconf=""
+_mirror_envfile=""
+_mirror_filestore=""
+if [ -n "$MIRROR" ]; then
+  _mirror_rigconf="$MIRROR/host-scripts/rigconf.py"
+  _mirror_envfile="$_core_lib/envfile.py"
+  _mirror_filestore="$_core_lib/filestore.py"
+fi
+# The store helper this run would read, installed by bootstrap beside the parser or in the Core library dir.
+_installed_filestore=""
+for _cand in "$RIG_LIB/filestore.py" "$FREE_LLM_LIB/filestore.py"; do
+  [ -f "$_cand" ] && _installed_filestore="$_cand"
+done
+_same_filestore() {
+  [ -n "$_installed_filestore" ] && [ -n "$_mirror_filestore" ] && cmp -s "$_mirror_filestore" "$_installed_filestore"
+}
+_rigconf_src=""
+_envfile_src=""
+_filestore_src=""
+if [ -f "$RIG_LIB/rigconf.py" ] && [ -f "$RIG_LIB/envfile.py" ] \
+   && [ -f "$_mirror_rigconf" ] && cmp -s "$_mirror_rigconf" "$RIG_LIB/rigconf.py" \
+   && [ -f "$_mirror_envfile" ] && cmp -s "$_mirror_envfile" "$RIG_LIB/envfile.py" \
+   && _same_filestore; then
+  _rigconf_src="$RIG_LIB/rigconf.py"
+  _envfile_src="$RIG_LIB/envfile.py"
+  _filestore_src="$_installed_filestore"
+elif [ -f "$_mirror_rigconf" ] && [ -f "$_mirror_envfile" ] && [ -f "$_mirror_filestore" ]; then
+  _rigconf_src="$_mirror_rigconf"
+  _envfile_src="$_mirror_envfile"
+  _filestore_src="$_mirror_filestore"
+elif [ -f "$RIG_LIB/rigconf.py" ] && [ -f "$RIG_LIB/envfile.py" ] && [ -n "$_installed_filestore" ]; then
+  _rigconf_src="$RIG_LIB/rigconf.py"
+  _envfile_src="$RIG_LIB/envfile.py"
+  _filestore_src="$_installed_filestore"
+elif [ -n "$_self_mirror" ] && [ -f "$_self_mirror/host-scripts/rigconf.py" ] \
+   && [ -f "$_self_mirror/../core/lib/envfile.py" ] && [ -f "$_self_mirror/../core/lib/filestore.py" ]; then
+  _rigconf_src="$_self_mirror/host-scripts/rigconf.py"
+  _envfile_src="$(cd "$_self_mirror/.." && pwd)/core/lib/envfile.py"
+  _filestore_src="$(cd "$_self_mirror/.." && pwd)/core/lib/filestore.py"
+fi
+if [ -z "$_rigconf_src" ] || [ -z "$_envfile_src" ] || [ -z "$_filestore_src" ]; then
+  echo "  [!!] no rigconf.py, envfile.py and filestore.py to read the install config with"
+  echo "       run bootstrap.sh from the mirror checkout, with the Core beside it (core.pin names its commit)"
+  exit 1
+fi
+if [ "$APPLY" = 1 ] && { [ ! -f "$CORE_DIR/lib/envfile.py" ] || [ ! -f "$CORE_DIR/lib/filestore.py" ]; }; then
+  echo "  [!!] no envfile.py/filestore.py at $CORE_DIR/lib - the Core beside the mirror is the one this rig installs (core.pin names the commit)"
+  exit 1
+fi
+if [ -f "$CORE_DIR/lib/envfile.py" ] && [ -f "$RIG_LIB/envfile.py" ] && ! cmp -s "$CORE_DIR/lib/envfile.py" "$RIG_LIB/envfile.py"; then
+  echo "  [note] $RIG_LIB/envfile.py is not the Core's - this run reads the Core's; step 2 replaces the installed copy"
+fi
+
+# A read-only prepared parser, when the chain is not the installed one: `rigconf.py` resolves `envfile` in
+# its own directory, and `envfile.py` resolves `filestore` the same way, so the real helper files are laid
+# beside it (symlinked, not stubbed) in a throwaway directory. Nothing on the host changes here, and a dry
+# run stays a dry run.
+RIGCONF_PY="$RIG_LIB/rigconf.py"
+if [ "$_rigconf_src" != "$RIGCONF_PY" ]; then
+  if ! _parser_dir="$(mktemp -d)"; then
+    echo "  [!!] could not prepare a directory for rigconf.py, envfile.py and filestore.py"
+    exit 1
+  fi
+  trap '[ -n "${_parser_dir:-}" ] && rm -rf "$_parser_dir"' EXIT
+  if ! ln -s "$_rigconf_src" "$_parser_dir/rigconf.py" || ! ln -s "$_envfile_src" "$_parser_dir/envfile.py" || ! ln -s "$_filestore_src" "$_parser_dir/filestore.py"; then
+    rm -rf "$_parser_dir"
+    echo "  [!!] could not lay envfile.py and filestore.py beside rigconf.py ($_rigconf_src, $_envfile_src, $_filestore_src)"
+    exit 1
+  fi
+  RIGCONF_PY="$_parser_dir/rigconf.py"
+fi
+
+# Now read the configuration through the prepared parser.
+PROJECTS_ROOT="${_rig_env_root:-$(python3 "$RIGCONF_PY" root)}"
 MIRROR=${MIRROR:-${PROJECTS_ROOT}/${KIT_DIR:-free-llm-studio}/devtools-stacks}  # rig-host-56: same path stacks-backup writes to (KIT_DIR, not a second literal)
 # The gateway half of the rig is the pinned copy of free-llm at core/, beside devtools-stacks/ in the same checkout (design
 # 2026-10-18, step 2): its tools and modules are in $CORE_DIR/litellm, its shared libraries in $CORE_DIR/lib, its units in $CORE_DIR/systemd.
 CORE_DIR=${CORE_DIR:-$(dirname "$MIRROR")/core}
 STACKS_DIR=/opt/stacks
-BRIDGE_STACK="${BRIDGE_STACK:-$(python3 /usr/local/lib/rigconf.py bridge)}"   # the bridge's stack: one name, rig.conf BRIDGE_STACK
+BRIDGE_STACK="${BRIDGE_STACK:-$(python3 "$RIGCONF_PY" bridge)}"   # the bridge's stack: one name, rig.conf BRIDGE_STACK
 # The set of stacks is whatever `stacks-backup` mirrors — read it from there so the two cannot drift.
 # Only the order is ours: agent-canvas serves the API the bridge talks to, so it comes up first.
-BACKUP=/usr/local/bin/stacks-backup
+BACKUP="$RIG_BIN/stacks-backup"
 # STACKS= may span lines - it was wrapped when playwright-mcp was added - so this reads from the
 # opening quote to the next one rather than requiring both on one line. The old single-line regex
 # matched nothing against the wrapped form, which silently dropped conversation-mcp and
@@ -68,20 +194,6 @@ for s in $KNOWN; do
   case " $ORDER " in *" $s "*) continue ;; esac
   ORDER="$ORDER $s"
 done
-
-APPLY=0
-FORCE=0
-TIMERS=0     # --timers: also start the timers the live host runs and this installer never has (see 5a)
-for a in "$@"; do
-  case "$a" in
-    --apply) APPLY=1 ;;
-    --force) FORCE=1 ;;
-    --timers) TIMERS=1 ;;
-    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "unknown argument: $a"; exit 2 ;;
-  esac
-done
-[ "$APPLY" = 1 ] || echo "== DRY RUN (changing nothing; --apply to do it)"
 
 step() { echo; echo "-- $*"; }
 act() {                     # act <description> <command...>
@@ -157,14 +269,14 @@ for f in "$MIRROR"/host-scripts/*; do
   [ -f "$f" ] || continue
   base=$(basename "$f")
   case "$base" in
-    *.py) dest=/usr/local/lib/$base ;;
-    *)    dest=/usr/local/bin/$base ;;
+    *.py) dest="$RIG_LIB/$base" ;;
+    *)    dest="$RIG_BIN/$base" ;;
   esac
   act "$base -> $dest" install -m 0755 "$f" "$dest"
 done
-# envfile.py (the one reader and writer of KEY=value files, which the steps below call as /usr/local/lib/envfile.py) is a core file.
+# envfile.py (the one reader and writer of KEY=value files, which the steps below call as $RIG_LIB/envfile.py) is a core file.
 if [ -f "$CORE_DIR/lib/envfile.py" ]; then
-  act "envfile.py -> /usr/local/lib/envfile.py" install -m 0755 "$CORE_DIR/lib/envfile.py" /usr/local/lib/envfile.py
+  act "envfile.py -> $RIG_LIB/envfile.py" install -m 0755 "$CORE_DIR/lib/envfile.py" "$RIG_LIB/envfile.py"
 else
   echo "  [!!] no envfile.py at $CORE_DIR/lib - the key-writing steps below will fail (is core/ in the checkout?)"
 fi
@@ -177,27 +289,27 @@ step "2b. rig-notify - a real alerting channel instead of stack-update's ntfy/te
 RIG_NOTIFY_SRC="$MIRROR/litellm/rig-notify"     # was ${PROJECTS_ROOT}/${KIT_DIR}/devtools-stacks/litellm: the same path by default, but ignored a MIRROR override
 if [ ! -f "$RIG_NOTIFY_SRC" ]; then
   echo "  [note] no rig-notify at $RIG_NOTIFY_SRC - stack-update keeps using its ntfy/telegram fallback"
-elif [ -x /usr/local/bin/rig-notify ] && cmp -s "$RIG_NOTIFY_SRC" /usr/local/bin/rig-notify; then
+elif [ -x "$RIG_BIN/rig-notify" ] && cmp -s "$RIG_NOTIFY_SRC" "$RIG_BIN/rig-notify"; then
   echo "  [ok] rig-notify is already here and unchanged"
 else
   act "rig-notify (from LXC 104's tool; pass LITELLM_ENV=... --to ... on this host)" \
-    install -m 0755 "$RIG_NOTIFY_SRC" /usr/local/bin/rig-notify
+    install -m 0755 "$RIG_NOTIFY_SRC" "$RIG_BIN/rig-notify"
 fi
 # provider_map.py: `rig-autodispatch` imports it from /usr/local/lib/free-llm at line 208 and dies with
 # `ModuleNotFoundError: No module named 'provider_map'` without it (2026-10-05 rebuild drill of 109). On the
 # live host it was put there by a rig patch script; nothing in an install did.
 PM_SRC="$CORE_DIR/litellm/provider_map.py"
 if [ -f "$PM_SRC" ]; then
-  act "provider_map.py -> /usr/local/lib/free-llm (rig-autodispatch imports it)" \
-    install -D -m 0644 "$PM_SRC" /usr/local/lib/free-llm/provider_map.py
+  act "provider_map.py -> $FREE_LLM_LIB (rig-autodispatch imports it)" \
+    install -D -m 0644 "$PM_SRC" "$FREE_LLM_LIB/provider_map.py"
 else
   echo "  [!!] no provider_map.py at $PM_SRC - rig-autodispatch will not start"
 fi
 # identity.py: provider_map imports it (the registry merge and the endpoint rule), so it sits beside it.
 ID_SRC="$CORE_DIR/lib/identity.py"
 if [ -f "$ID_SRC" ]; then
-  act "identity.py -> /usr/local/lib/free-llm (provider_map imports it)" \
-    install -D -m 0644 "$ID_SRC" /usr/local/lib/free-llm/identity.py
+  act "identity.py -> $FREE_LLM_LIB (provider_map imports it)" \
+    install -D -m 0644 "$ID_SRC" "$FREE_LLM_LIB/identity.py"
 else
   echo "  [!!] no identity.py at $ID_SRC - provider_map, and so rig-autodispatch, will not import"
 fi
@@ -271,7 +383,7 @@ for f in "$MIRROR"/canvas-workspace/*; do
     # imports it, and rooms run it by path (python3 /home/openhands/.openhands/hooks/outline.py FILE).
     deny-git-writes.py|deny-project-root-ops.py|deny-projects-root-writes.py|deny-shared-checkout-writes.py|deny-canonical-tree-writes.py|deny-main-tree-writes.py|deny-db-reset.py|deny-npm-install.py|deny-test-runner.py|deny-generated-reads.py|hooks-dispatch.py|dedupe-reads.py|big-read-guard.py|outline.py|obs-cap-guard.py|obs-cap.py|obs_trim.py|skill-on-tool.py|record-dirt.py|git-guard.py|canvasroots.py)
                         act "$base" install -D -m 0755 "$f" /root/.openhands-canvas/hooks/"$base" ;;
-    oh-model-bench)     act "$base" install -m 0755 "$f" /usr/local/bin/"$base" ;;
+    oh-model-bench)     act "$base" install -m 0755 "$f" "$RIG_BIN/$base" ;;
     # agent-canvas bind-mounts this one straight onto /usr/local/bin/gen-image inside the container,
     # where 0644 is a file the agent cannot run. It is in the mirror 0755 and arrived here 0644 purely
     # because it fell through to the catch-all below.
@@ -692,7 +804,7 @@ else
     # An OH_SECRET_KEY line that is present but empty is what the grep above rejects, and it has to be
     # replaced rather than appended past: two lines for one secret is not a state to leave a host in.
     # `envfile` does both, and creates the file 0600 before the key is in it.
-    printf '%s' "$key" | python3 /usr/local/lib/envfile.py set "$env_file" OH_SECRET_KEY -
+    printf '%s' "$key" | python3 "$RIG_LIB/envfile.py" set "$env_file" OH_SECRET_KEY -
   ' _ "$CANVAS_ENV" "$CANVAS_SECRET_FILE"
 fi
 
@@ -721,7 +833,7 @@ else
       key=$(openssl rand -hex 32 2>/dev/null) || key=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n")
     fi
     [ -n "$key" ] || { echo "no source of randomness on this host"; exit 1; }
-    printf '%s' "$key" | python3 /usr/local/lib/envfile.py set "$env_file" LOCAL_BACKEND_API_KEY -
+    printf '%s' "$key" | python3 "$RIG_LIB/envfile.py" set "$env_file" LOCAL_BACKEND_API_KEY -
   ' _ "$CANVAS_ENV" "$CANVAS_API_KEY_FILE"
 fi
 
@@ -741,7 +853,7 @@ if [ -d "$STACKS_DIR/conversation-mcp" ] && [ -f "$CANVAS_ENV" ]; then
       mcp_env=$2
       key=$(sed -n "s/^LOCAL_BACKEND_API_KEY=//p" "$canvas_env" | head -1)
       [ -n "$key" ] || { echo "no LOCAL_BACKEND_API_KEY to mirror"; exit 1; }
-      printf '%s' "$key" | python3 /usr/local/lib/envfile.py set "$mcp_env" CANVAS_SESSION_KEY -
+      printf '%s' "$key" | python3 "$RIG_LIB/envfile.py" set "$mcp_env" CANVAS_SESSION_KEY -
     ' _ "$CANVAS_ENV" "$MCP_ENV"
   fi
 fi
@@ -757,14 +869,14 @@ step "5c. the stack .env files, which no mirror can carry"
 # It runs after 5b and before 6: 5b is what puts LOCAL_BACKEND_API_KEY in the canvas's own .env, which
 # this step mirrors into the bridge's, and 6 is the first thing that reads any of it.
 if [ "$APPLY" = 1 ]; then
-  act "rig-stack-env" /usr/local/bin/rig-stack-env --apply
-elif [ -x /usr/local/bin/rig-stack-env ]; then
+  act "rig-stack-env" "$RIG_BIN/rig-stack-env" --apply
+elif [ -x "$RIG_BIN/rig-stack-env" ]; then
   # A dry run of a step whose whole output is "what would be written" is worth actually running: it
   # writes nothing without --apply, and it is the one place an operator can see which secrets this
   # host still owes before any container tries to start on them.
-  /usr/local/bin/rig-stack-env
+  "$RIG_BIN/rig-stack-env"
 else
-  echo "  [would do] rig-stack-env (it is not in /usr/local/bin yet - step 2 puts it there)"
+  echo "  [would do] rig-stack-env (it is not in $RIG_BIN yet - step 2 puts it there)"
 fi
 
 step "5d. one project under the workspace, so the panel's own dispatch route has a subject"
@@ -846,9 +958,9 @@ step "5e. rig-core: the package studio-bridge cannot start without"
 # step 5); step 6 brings studio-bridge up fresh, already seeing the package through the bind mount.
 RIG_ROOT=$(dirname "$MIRROR")
 if [ -d "$RIG_ROOT/devtools-stacks/rig-core/rigcore" ]; then
-  act "rigcore package -> /usr/local/lib/free-llm" \
+  act "rigcore package -> $FREE_LLM_LIB" \
     python3 "$RIG_ROOT/devtools-stacks/rig-core/install" \
-      --ref provision --source-dir "$RIG_ROOT" --root /usr/local/lib/free-llm \
+      --ref provision --source-dir "$RIG_ROOT" --root "$FREE_LLM_LIB" \
       --bridge-path "$STACKS_DIR/$BRIDGE_STACK/bridge.py" \
       --goal-watch-path "$STACKS_DIR/$BRIDGE_STACK/data/tools/goal-watch.py" \
       --no-restart
@@ -906,7 +1018,7 @@ for name in $ORDER; do
   [ -n "$compose" ] || { echo "  skipped: $name (no compose file)"; continue; }
   # the bridge's stack: a recreate kills a running goal-watch pass, so it goes through the one quiesce helper
   quiesce=""
-  [ "$name" = "$BRIDGE_STACK" ] && [ -x /usr/local/bin/goal-watch-quiesce ] && quiesce="/usr/local/bin/goal-watch-quiesce run --"
+  [ "$name" = "$BRIDGE_STACK" ] && [ -x "$RIG_BIN/goal-watch-quiesce" ] && quiesce="$RIG_BIN/goal-watch-quiesce run --"
   act "$name up -d --build" $quiesce docker compose -f "$compose" up -d --build
 done
 
@@ -918,7 +1030,7 @@ if [ "$APPLY" = 1 ]; then
   done
 fi
 # oh-apply-config runs canvas-apply (MCP servers, agent and worker profiles) at its step 4e
-act "oh-apply-config" bash -c "/usr/local/bin/oh-apply-config"
+act "oh-apply-config" bash -c "$RIG_BIN/oh-apply-config"
 
 step "7a. resume rooms this run left paused"
 # canvas-lane-follow's own resume_canvas_restart_paused_rooms() (rig-canvas-2026-09-29) compares
@@ -928,7 +1040,7 @@ step "7a. resume rooms this run left paused"
 # was not brought up at all this run: a truly fresh host has nothing paused to find, and the guard above
 # having refused it means there is nothing this run did to a room in the first place.
 if [ "$CANVAS_WAS_UP" = 1 ] && [ "$CANVAS_SKIPPED" != 1 ]; then
-  act "canvas-lane-follow (resumes a room this restart left paused)" /usr/local/bin/canvas-lane-follow
+  act "canvas-lane-follow (resumes a room this restart left paused)" "$RIG_BIN/canvas-lane-follow"
 else
   echo "  skipped: agent-canvas was not (re)started this run"
 fi
@@ -945,7 +1057,7 @@ cat <<'EOF'
 EOF
 
 step "8. verification"
-act "oh-verify-infra" bash -c "/usr/local/bin/oh-verify-infra || true"
+act "oh-verify-infra" bash -c "$RIG_BIN/oh-verify-infra || true"
 
 echo
 echo "== what this script cannot do"

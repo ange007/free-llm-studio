@@ -14,10 +14,12 @@ config with a balance endpoint; nothing here names one. Checked here:
   3. burst 0 gives the old reading back (the recorded hold, to the second), so the figure is the policy's and not a constant in the formula;
   4. the policy's `day_pace.burst` is the figure `quota-watch` reads.
 """
+import atexit
 import importlib.machinery
 import importlib.util
 import json
 import os
+import shutil
 import sys
 import tempfile
 
@@ -27,6 +29,7 @@ sys.path[:0] = [os.path.join(ROOT, "lib"), os.path.join(ROOT, "litellm")]
 os.environ["PROVIDER_REGISTRY"] = os.path.join(ROOT, "litellm", "providers-registry.json")
 os.environ["FREE_LLM_LIB"] = os.path.join(ROOT, "lib")
 os.environ["QUOTA_GATE_DIR"] = tempfile.mkdtemp(prefix="credits-pace-")
+atexit.register(shutil.rmtree, os.environ["QUOTA_GATE_DIR"], ignore_errors=True)
 sys.modules["litellm"] = None
 
 import provider_map                                          # noqa: E402

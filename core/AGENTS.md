@@ -22,6 +22,10 @@ in [README.md](README.md) and [SETUP-CORE.md](SETUP-CORE.md); this file is the r
 ## Branches
 
 `future` is the development line: cut a branch from `origin/future` and bring it back by fast-forward or squash.
+For every task that changes files, use a separate Git worktree on a task branch from verified `origin/future`.
+Use the task's assigned worktree if it already has the correct base. Do not edit, stage, or commit in the
+main checkout or the synced project folder. If Git or `origin/future` is missing, stop and report it instead
+of initializing Git in a file-only copy or substituting another branch. Read-only inspection needs no worktree.
 `main` is the release/public line and only moves to a tested commit already on `future`. Both only fast-forward;
 the server's `pre-receive` hook refuses a rewind, a deletion and a `main` outside `future`. A deployment that pins
 the core (the studio's `core.pin`) pins only commits on `main`. Details and each refusal's fix: README.md "Branches".
@@ -81,6 +85,25 @@ the core (the studio's `core.pin`) pins only commits on `main`. Details and each
 
 ## Checks
 
+During development, run checks for changed behavior, direct callers and quick repository guards.
+After integration, add scenarios that test the changed components together. Reserve broad suites
+for the release candidate or an explicit project requirement. If a run disconnects without a
+verdict, report it as unknown and check that it ended before retrying.
+
+For each new test, name the concrete failure it catches. For a fix, verify the regression fails
+for that reason before the fix and passes afterward. Prefer the normal entry point and observable
+outcomes; when refusing a write, check that state and external actions are unchanged. Mock only
+the boundaries needed for the test. Add coverage at another layer only if it catches a distinct
+failure, and use explicit synchronization in race tests.
+Extend the nearest existing test when it covers the same contract. Mechanical edits and behavior
+already covered need no new test. Keep environment-only probes temporary; when one uncovers a product
+defect, add an isolated regression to the normal test entry point.
+
+Start independent review in a fresh session with a reviewer of comparable capability, preferably
+from another model family. Pass the task, acceptance criteria, exact diff and test evidence without
+the author's conversation history. Escalate only on request or for significant risk, conflicting
+findings or unresolved decisions; send the narrower questions and links to primary evidence.
+
 ```bash
 for t in tests/*.py; do python3 "$t" || echo "FAILED: $t"; done   # the core's tests
 bash tests/smoke-install.sh        # install.sh --destdir into a temporary root: every manifest row lands with its mode and bytes
@@ -90,6 +113,23 @@ bash tests/private-refs.sh         # no new reference to a private tree; `--upda
 CI (`.github/workflows/checks.yml`) runs these plus the key-shape and private-address greps, `bash -n` and `ast.parse`
 over every script, and JSON/YAML validity. Run them before you push; on a machine where a runaway test could hurt,
 run them in a throwaway container, not on a host that serves traffic.
+
+## Shell: a script, not an inline quote
+
+On this host every shell call crosses the PowerShell → WSL boundary, and that boundary breaks shell text:
+`&&` typed as a separator, `\b` and `\|` inside a grep pattern, `$(...)` in double quotes. Each of these has
+already produced a silently partial result here - an empty grep read as "no matches", a chain that stopped
+midway read as "done", a `$(...)` substituted from the wrong working directory. A call is non-trivial if it
+owes a verdict or contains `|`, `\|`, `&&`, `$(`, backticks, or a quoted pattern - treat those as code:
+
+- Write a script file and run it with one fixed, single-quoted invocation:
+  `wsl.exe -d Ubuntu-24.04 -e bash -lc 'bash /path/to/script.sh'`. No interpolation, no chained commands.
+- Group sequential commands into one script instead of chaining them inline. A script that owes a verdict
+  prints each command with its exit code.
+- A throwaway script ends with its own deletion on success (`rm -- "$0"` as the last line); on failure it
+  stays so the next session can see what ran. Sweep the leftovers of finished work in one pass.
+- Scratch scripts live in a directory named for the task (`tmp-<task>-<date>`) or in the worktree they
+  serve. The rules 12 applies to them.
 
 ## Where this code came from
 

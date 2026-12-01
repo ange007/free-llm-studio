@@ -28,6 +28,7 @@ import rigcore.panel.improvecheck as _improvecheck
 import rigcore.common.parked as _parked
 import rigcore.common.taskfile as _taskfile
 import rigcore.common.taskready as _taskready
+import rigcore.common.taskstore as _taskstore
 from rigcore import _legacy_panel
 from rigcore import records as _records
 from rigcore import split as _split
@@ -94,7 +95,12 @@ def file_improvement_task(project, task, items, date="", patch_log=()):
     open_findings = _taskready.refusals(_taskready.check_ready_text(root, text))          # the one door of the queue: a proposal is written either way, the page and the commit say what is open
     if open_findings:
         message += " (not ready for the queue: %s)" % ", ".join(item["code"] for item in open_findings)
-    sha, why = _split.commit_files(root, _legacy_panel.PROJECTS_ROOT, "improvements-" + tid, {_rel(_taskedit.PROPOSED, tid): text}, message, author=AUTHOR)
+    where_rel = _rel(_taskedit.PROPOSED, tid)
+    if _taskfile.cut_over(root):                              # design C1/W1: the store is the one writer of a cut-over project
+        blob = _taskstore.store_read(root, where_rel)[0]
+        sha, why = _taskstore.commit_copy(root, {where_rel: (blob or _taskstore.NEW, text)}, message, rig=True, project=project)
+    else:
+        sha, why = _split.commit_files(root, _legacy_panel.PROJECTS_ROOT, "improvements-" + tid, {where_rel: text}, message, author=AUTHOR)
     _legacy_panel._CACHE.pop("dash_proposed", None)             # `panel.proposed.CACHE_KEY`: the Proposals page and its badge read the folder this changed
     _legacy_panel._CACHE.pop("panel_now", None)                 # `/api/now` carries the badge (`pageactions.panel_now`, 15 s warm): it must not show the count from before this
     return ("updated" if own else "filed", sha[:12]) if sha else ("refused", why[:200])

@@ -70,6 +70,41 @@ its import error, if it has one). To reconnect after a fix: `/mcp` in Claude Cod
 
 which should answer `initialize` and `tools/list` like any other MCP stdio server.
 
+## Launch routes
+
+The server has two transports, one server, and both are the operator's:
+
+- **stdio** — the operator's own process: Claude Code on the owner's Windows PC, `bash
+  run-rig-ops.sh` from the repo-root `.mcp.json` (the `wsl -e bash -c` command above). Unchanged by this
+  task; the operator PC path is not what changed.
+- **`--http`** — the machine's own route: `bash run-rig-ops.sh --http` starts the same server over
+  streamable-http on the rig host itself, with its own bearer and its own loop to the panel. This is the
+  "debug the rig without wsl on this box" door, and what a container (the opencode stack) can call.
+
+`--http` refuses to start on anything but a serving configuration: no token
+(`RIG_OPS_TOKEN` in the environment, or the `[serve] token_file` in `hosts.toml`) and a bearer checker
+the MCP SDK can actually run, or the refusal is one line on stderr and the process exits — a route
+without its one bearer is not a route.
+
+The panel of the machine that publishes the route is reached through the local branch: `[panel] mode`
+in `hosts.toml` is `local` (this process reads the token off this machine's disk and calls the panel on
+`127.0.0.1`), or `auto` (local iff the panel address names this machine — what a host that holds the
+panel gets by default, like the devtools of this task). On any other host the panel tools still go over
+the ssh branch (`host`, `python3 -` piped through ssh) as before. The token never crosses the loop back
+out: it is read in-process and only the response body returns.
+
+The route is published by the host tool `rig-ops-mcp` (the token: mint once to
+`/etc/rig-ops/token.env`, `0600`, `KEY=value` — or `--rotate`) and the unit
+`devtools-stacks/systemd/rig-ops-mcp.service` (mints the token as its first step, starts
+`bash run-rig-ops.sh --http` with it, restarts always; the opencode stack picks the same token up from the
+same file through its compose `env_file`).
+
+Mint order on a fresh host: `rig-ops-mcp token` → the unit comes up with the bearer → the container's
+opencode stack registers the route (`RIG_OPS_URL` filled by `rig-stack-env`, the bearer declared) via
+`devtools-stacks/opencode/`. On a host that already runs the opencode stack, the registration lands with
+the next `rig-ship` / `rig-opencode up` — the live stack itself is not touched by this repo change; the
+proof below was made over the route directly.
+
 ## Config: no address is hardcoded
 
 - `devtools-stacks/host-scripts/rig.conf` — the two addresses this rig's own scripts already read
