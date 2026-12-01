@@ -134,12 +134,82 @@ def check_contract(ctx, manifest, pin_commit, core_manifest):
     return bad
 
 
-def check_two_version(ctx):
-    """5. The two-version test passes (design s4). It does not exist yet, so until it does every cut refuses: the first tag comes after s8."""
-    if not ctx.git("ls-tree", "-r", "--name-only", "HEAD", "tests/two-version/")[1].strip():
-        return ["the two-version test (tests/two-version/, design step s4) does not exist: no release can be cut without it"]
-    rc, out = ctx.run([os.path.join(ctx.root, "rig", "slot-test"), "release-cut", "tests/two-version"], cwd=ctx.root)
-    return [] if rc == 0 else ["the two-version test failed:\n" + out[-600:]]
+def two_version_pair(ctx, got, cand_sha="", installed="installed"):
+    """(argv, mode) for the s4 gate, or (None, refusal). The pair is named by IMMUTABLE commit SHAs -
+    `tags[prev]` for the previous unreleased tag and `HEAD` for the candidate - because a ref that can
+    move is not something the other side of the pair can re-read: the reader must load the bytes that
+    actually shipped. A first tag has no previous tag, so `installed` stands in and the mode says
+    `bootstrap`: one version, never sold as a two-version pair."""
+    tags, prev = got["tags"], got["previous"]
+    cand = (cand_sha or ctx.git("rev-parse", "HEAD")[1].strip()).strip()
+    if not cand:
+        return None, ["the candidate commit SHA could not be read (git rev-parse HEAD)"]
+    if not re.match(r"^[0-9a-f]{40}$", cand):
+        return None, ["the candidate %r is not an immutable 40-hex commit SHA" % cand]
+    if prev:
+        prev_sha = (tags.get(prev) or "").strip()
+        if not re.match(r"^[0-9a-f]{40}$", prev_sha):
+            return None, ["the previous tag %s names no immutable commit SHA in this repository" % prev]
+        argv = ["--two-version-prev", prev_sha]
+        mode = "two-version"
+    else:
+        prev_sha = ctx.git("rev-parse", "--verify", "%s^{commit}" % installed)[1].strip()
+        if not re.match(r"^[0-9a-f]{40}$", prev_sha):
+            return None, ["there is no previous tag and `%s` does not resolve: a one-version bootstrap "
+                          "needs the installed SHA" % installed]
+        argv = ["--two-version-prev", prev_sha, "--two-version-bootstrap"]
+        mode = "bootstrap"
+    return argv + ["--two-version-cand", cand], mode
+
+
+def mutation_pair(argv):
+    """The same frozen pair under the mutation suite's own option names. A pytest session refuses two
+    suites that both declare `--two-version-prev`, so `cut` hands each suite its own spelling of the one
+    pair `two_version_pair` resolved; the environment defaults (TWO_VERSION_PREV, TWO_VERSION_CAND) are
+    the pair's, so one export serves both."""
+    return [a.replace("--two-version", "--mutation") for a in argv]
+
+
+def check_two_version(ctx, got=None, cand_sha="", installed="installed"):
+    """5. The two-version gate (design s4), run as its own slot for each of the two release-only suites:
+
+    * `tests/two-version` - the previous release's state readers read files this candidate really wrote,
+      and this candidate's readers read files the previous release really wrote (settings, bridge state,
+      the gateway policy files and the contract files), one real producer -> real reader per surface with
+      observables;
+    * `tests/mutation` - the other side of the same agreement: when a producer's own source stops writing
+      a required contract field, or loses the line that writes the artifact at all, or never runs, the
+      other version's reader must fail closed instead of presenting a value it did not read.
+
+    Both suites read the immutable pair `two_version_pair` resolves, each under its own option names
+    (`mutation_pair`): a pytest session refuses two suites that both declare `--two-version-prev`. Each
+    suite is its own slot run, never both suites in one pytest process: a suite's `conftest` reaches its
+    test modules through the shared stem name `conftest`, so two of them in one process let the second
+    suite's conftest stand in for the first one's (the same reason rig/pt.py:by_dir keeps tier 2 apart).
+    A first tag runs both as a one-version bootstrap. A release that cannot prove a surface's writer
+    against the other version's reader - or that a reader refuses a writer that stopped - refuses the
+    cut, and the refusal names which of the two suites did not run green."""
+    for suite, why in (("tests/two-version", "the two-version test"),
+                       ("tests/mutation", "the producer-mutation test")):
+        if not ctx.git("ls-tree", "-r", "--name-only", "HEAD", "%s/" % suite)[1].strip():
+            return ["%s (%s/, design step s4) does not exist: no release can be cut without it"
+                    % (why, suite)]
+    if got is None:
+        got, bad = facts(ctx)
+        if got is None:
+            return ["cannot resolve the release pair for the two-version gate: " + "; ".join(bad)]
+    argv, mode = two_version_pair(ctx, got, cand_sha, installed)
+    if argv is None:
+        return mode
+    bad = []
+    for suite, why in (("tests/two-version", "the two-version test"),
+                       ("tests/mutation", "the producer-mutation test")):
+        pair = argv if suite == "tests/two-version" else mutation_pair(argv)
+        rc, out = ctx.run([os.path.join(ctx.root, "rig", "slot-test"), "two-version", suite] + pair,
+                          cwd=ctx.root)
+        if rc != 0:
+            bad.append("%s failed (%s pair):\n%s" % (why, mode, out[-800:]))
+    return bad
 
 
 def check_engine(manifest, previous):
@@ -219,7 +289,7 @@ def cut(ctx, kind, dry_run=False, installed="installed"):
         except lib.ReleaseError:
             core_manifest = None
         bad += check_contract(ctx, manifest, pin.group(1) if pin else "", core_manifest)
-    bad += check_two_version(ctx) + check_engine(manifest, got["previous_manifest"])
+    bad += check_two_version(ctx, got, sha, installed) + check_engine(manifest, got["previous_manifest"])
     if got["previous_manifest"] and got["previous_manifest"]["contract"] != manifest["contract"] and kind != "major":
         bad.append("the contract level moved from %s to %s: that is a MAJOR release" % (got["previous_manifest"]["contract"], manifest["contract"]))
     version = ".".join(str(n) for n in lib.next_version(kind, list(got["tags"]), got["withdrawn"]))

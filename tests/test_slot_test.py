@@ -135,6 +135,36 @@ def test_tier2_modules_never_share_a_pytest_run_with_the_top_level_ones():
     assert pt.by_dir([]) == []
 
 
+def _tree(root, relpaths):
+    for rel in relpaths:
+        p = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w", encoding="utf-8") as fh:
+            fh.write("# a test\n")
+
+
+def test_a_release_only_suite_is_never_discovered_by_a_full_or_affected_run(tmp_path):
+    """The two-version gate (design s4) and the mutation evidence refuse to run without the immutable
+    pair of commit SHAs `cut` hands them, so a discovery run that collected them would be red for a
+    missing argument rather than for the change it was asked about. `cut` runs them in its own slot; a
+    narrow run may still name them by hand (that is a narrow run, not a discovery one)."""
+    _tree(str(tmp_path), ["tests/test_a.py", "tests/two-version/test_two_version_gate.py",
+                          "tests/mutation/test_producer_mutation.py", "tests/tier2/test_b.py"])
+    found = pt.read_tests(str(tmp_path))
+    assert sorted(found) == ["tests/test_a.py", "tests/tier2/test_b.py"]
+    assert not any(m.startswith(pt.RELEASE_ONLY_DIRS) for m in found), "a release-only module was discovered"
+    assert pt.by_dir(sorted(found)) == [["tests/test_a.py"], ["tests/tier2/test_b.py"]]
+
+
+def test_the_release_only_directories_of_this_tree_are_the_ones_the_suites_name():
+    """The constant and the tree agree: a release-only suite that is not named here would be collected by
+    every full run, and a name without a suite would hide tests from nothing at all."""
+    for rel in pt.RELEASE_ONLY_DIRS:
+        assert os.path.isdir(os.path.join(ROOT, rel)), "%s is release-only but has no suite" % rel
+    assert not set(pt.RELEASE_ONLY_DIRS) & {"tests", "tests/tier2", "tests/tier3"}
+    assert "tests/two-version" in pt.RELEASE_ONLY_DIRS and "tests/mutation" in pt.RELEASE_ONLY_DIRS
+
+
 def test_the_summary_of_several_pytest_processes_is_added_up():
     log = "x\n377 passed, 2 skipped, 69 warnings in 46.24s\nFAILED t::a - boom\n4 passed, 1 failed in 0.42s (0:00:00)\n18 deselected in 0.17s\n"
     assert pt.summary_of(log) == "381 passed, 1 failed, 2 skipped, 18 deselected"

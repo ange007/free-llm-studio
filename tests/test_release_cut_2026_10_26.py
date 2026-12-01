@@ -47,7 +47,8 @@ class World:
         core_sha = core_git("rev-parse", "HEAD")[1].strip()
         self.root, self.git = make_repo(tmp_path, "studio", {
             "release.toml": STUDIO, "CHANGELOG.md": "# Changelog\n\n## Unreleased\n\n- the first change\n", "migrations/.gitkeep": "",
-            "tests/two-version/test_x.py": "", "core/release.toml": CORE, "core.pin": "commit %s\ntree %s\nsubject core: pin\n" % (core_sha, "0" * 40)})
+            "tests/two-version/test_x.py": "", "tests/mutation/test_x.py": "",
+            "core/release.toml": CORE, "core.pin": "commit %s\ntree %s\nsubject core: pin\n" % (core_sha, "0" * 40)})
         subprocess.run(["git", "init", "-q", "--bare", str(tmp_path / "mirror.git")], env=self.env, check=True)
         self.git("remote", "add", "origin", str(tmp_path / "mirror.git"))
         self.plan, self.calls = dict(PLAN_OK), []
@@ -209,6 +210,41 @@ def test_a_release_without_the_two_version_test_is_refused(world):
     world.git("commit", "-q", "-m", "drop it")
     world.ready()
     refused(world, "the two-version test (tests/two-version/, design step s4) does not exist")
+
+
+def test_a_release_without_the_producer_mutation_test_is_refused(world):
+    world.git("rm", "-q", "-r", "tests/mutation")
+    world.git("commit", "-q", "-m", "drop it")
+    world.ready()
+    refused(world, "the producer-mutation test (tests/mutation/, design step s4) does not exist")
+
+
+def test_each_release_only_suite_is_run_in_a_slot_of_its_own_with_the_one_frozen_pair(world):
+    """Both suites read the same pair, each under its own option names - a pytest session refuses two
+    suites that both declare `--two-version-prev` - and each in a slot of its own: two conftest.py files
+    reach their test modules through one shared stem name, so one pytest process over both suites would
+    let the second suite's conftest stand in for the first one's."""
+    assert world.cut("minor", dry_run=True)[0] == 0
+    head = world.git("rev-parse", "HEAD")[1].strip()
+    slots = [c for c in world.calls if os.path.basename(c[0]) == "slot-test"]
+    assert [c[1:3] for c in slots] == [["two-version", "tests/two-version"],
+                                       ["two-version", "tests/mutation"]], slots
+    assert slots[0][3:] == ["--two-version-prev", head, "--two-version-bootstrap", "--two-version-cand", head]
+    assert slots[1][3:] == ["--mutation-prev", head, "--mutation-bootstrap", "--mutation-cand", head]
+
+
+def test_a_producer_mutation_suite_that_does_not_run_green_refuses_the_cut(world):
+    plain = world.run
+
+    def run(argv, cwd=None, input=None):
+        if argv[1:2] == ["two-version"] and argv[2:3] == ["tests/mutation"]:
+            world.calls.append(argv)
+            return 1, "the watch-report reader did not fail closed after its write-gone producer ran\n"
+        return plain(argv, cwd, input)
+
+    world.run = run
+    refused(world, "the producer-mutation test failed (bootstrap pair)")
+    refused(world, "the watch-report reader did not fail closed")
 
 
 def test_an_engine_the_previous_tag_cannot_read_and_an_unannounced_level_change_are_refused(world):
