@@ -3,7 +3,7 @@ name: project-selection
 description: >
   MANDATORY FIRST STEP: where the projects are, cd into the right one, read that project's own
   rules before editing.
-triggers: ['project', 'workspace', 'directory', 'repo', 'auctia', 'JQueryFormStyler-Modern', 'JQueryLogViewer', 'bludit-posters', 'ep-builder', 'html-visual-editor', 'jQuery.myData', 'pie-js', 'poster-gen', 'vue-block-builder', 'vue-edit-form-inputs', 'vue-image-crop', 'dx12-probe', 'foundation', 'free-llm', 'free-llm-studio', 'google-tv-diagnostics', 'homelab', 'kontrl', 'kontrl-mobile', '@foundation', 'php-foundation', 'piaro-online', 'test_setup', 'vicus']
+triggers: ['project', 'workspace', 'directory', 'repo', 'agent-git-routing-pilot-3cabf12f', 'auctia', 'JQueryFormStyler-Modern', 'JQueryLogViewer', 'bludit-posters', 'ep-builder', 'html-visual-editor', 'jQuery.myData', 'pie-js', 'poster-gen', 'vue-block-builder', 'vue-edit-form-inputs', 'vue-image-crop', 'dx12-probe', 'foundation', 'free-llm', 'free-llm-studio', 'google-tv-diagnostics', 'homelab', 'kontrl', 'kontrl-mobile', '@foundation', 'php-foundation', 'piaro-online', 'test_setup', 'vicus']
 ---
 
 # STOP. Read this before your first tool call.
